@@ -1,5 +1,5 @@
 const bidang = [
-  { id: 'bph', nama: 'Badan Pengurus Harian' },
+  { id: 'bph', nama: 'BPH' },
   { id: 'personalia', nama: 'Personalia' },
   { id: 'psdm', nama: 'PSDM' },
   { id: 'kominfo', nama: 'Komunikasi dan Informasi' },
@@ -10,8 +10,8 @@ const bidang = [
 ];
 
 const jabatan = [
-  { id: 'sekum', nama: 'Sekum', isAdminEvaluator: true },
-  { id: 'personalia', nama: 'Personalia', isAdminEvaluator: true },
+  { id: 'sekum', nama: 'Sekretaris Umum', isAdminEvaluator: true },
+  { id: 'personalia', nama: 'Koordinator Personalia', isAdminEvaluator: true },
   { id: 'ketua', nama: 'Ketua Umum', isAdminEvaluator: false },
   { id: 'wakil', nama: 'Wakil Ketua', isAdminEvaluator: false },
   { id: 'kabid', nama: 'Kepala Bidang', isAdminEvaluator: false },
@@ -792,87 +792,38 @@ export function prosesTukarJadwalAktif(jadwalSaatIni, hariAsal, namaPengaju, har
   return jadwalBaru;
 }
 
-const namaDepan = [
-  'Aisyah', 'Aditya', 'Agung', 'Alya', 'Amira', 'Andi', 'Anisa', 'Arif', 'Ayu', 'Bagas',
-  'Bima', 'Citra', 'Daffa', 'Dewi', 'Dimas', 'Dina', 'Farhan', 'Fitri', 'Gilang', 'Hana',
-  'Ilham', 'Intan', 'Iqbal', 'Kezia', 'Laila', 'Maya', 'Nadia', 'Naufal', 'Nisa', 'Putra',
-  'Rafi', 'Rani', 'Rizky', 'Salsabila', 'Satria', 'Sekar', 'Taufik', 'Vina', 'Wahyu', 'Zahra',
-];
-const namaBelakang = ['Pratama', 'Putri', 'Santoso', 'Wulandari', 'Ramadhan', 'Kusuma', 'Saputra', 'Lestari'];
-const bidangPengurus = ['bph', 'psdm', 'kominfo', 'humas', 'kewirausahaan', 'pengabdian', 'minat-bakat'];
-const anggota = Array.from({ length: 60 }, (_, index) => {
-  const first = namaDepan[index % namaDepan.length];
-  const last = namaBelakang[Math.floor(index / namaDepan.length)];
-  const isSekum = index === 0;
-  const isPersonalia = index === 1;
-  return {
-    id: `m${String(index + 1).padStart(3, '0')}`,
-    nama: isSekum ? 'Sekretaris Umum Demo' : isPersonalia ? 'Personalia Demo' : `${first} ${last}`,
-    username: isSekum ? 'sekum' : isPersonalia ? 'personalia' : `pengurus${String(index - 1).padStart(2, '0')}`,
-    password: isSekum ? 'sekum123' : isPersonalia ? 'personalia123' : 'pengurus123',
-    bidangId: isPersonalia ? 'personalia' : isSekum ? 'bph' : bidangPengurus[(index - 2) % bidangPengurus.length],
-    jabatanId: isSekum ? 'sekum' : isPersonalia ? 'personalia' : index % 12 === 2 ? 'ketua' : index % 12 === 3 ? 'kabid' : 'staf',
-    aktif: true,
-  };
-});
-
-const demoLogTypes = Object.keys(bobotPoin);
-const logs = Array.from({ length: 18 }, (_, index) => {
-  const member = anggota[index + 2];
-  const jenis = demoLogTypes[index % demoLogTypes.length];
-  const status = index % 6 === 0 ? 'Menunggu' : index % 11 === 0 ? 'Ditolak' : 'Disetujui';
-  return {
-    id: `demo-${index + 1}`,
-    memberId: member.id,
-    nama: member.nama,
-    username: member.username,
-    bidangId: member.bidangId,
-    jabatanId: member.jabatanId,
-    bidang: bidang.find((item) => item.id === member.bidangId)?.nama || '',
-    jabatan: jabatan.find((item) => item.id === member.jabatanId)?.nama || '',
-    jenis,
-    kegiatan: ['Rapat koordinasi bidang', 'Persiapan program kerja', 'Pelaksanaan kegiatan organisasi'][index % 3],
-    catatan: 'Contoh data untuk demo aplikasi.',
-    poin: bobotPoin[jenis],
-    status,
-    alasan: status === 'Ditolak' ? 'Contoh alasan: bukti kegiatan perlu dilengkapi.' : '',
-    foto: '',
-    lat: -6.2 + index * 0.001,
-    lng: 106.8 + index * 0.001,
-    alamat: 'Lokasi contoh, Jakarta',
-    waktu: Date.now() - index * 86400000,
-    verifikator: status === 'Menunggu' ? '' : 'personalia',
-    waktuVerifikasi: status === 'Menunggu' ? null : Date.now() - index * 80000000,
-    isDemo: true,
-  };
-});
-
-function demoSession(id, title, jenis, daysFromNow) {
-  const scheduledAt = new Date();
-  scheduledAt.setDate(scheduledAt.getDate() + daysFromNow);
-  scheduledAt.setHours(13, 0, 0, 0);
-  return {
-    id,
-    judul: title,
-    jenis,
-    tanggalPelaksanaan: scheduledAt.toISOString(),
-    deadline: new Date(scheduledAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
-    status: 'Buka',
-    dibuatOleh: 'Personalia',
-    isDemo: true,
-  };
-}
-
 export const initialData = {
   bidang,
   jabatan,
   bobotPoin,
-  members: anggota,
-  logs,
-  sesiKegiatan: [
-    demoSession('session-demo-1', 'Rapat Pleno I · Periode 2027 (Simulasi)', 'Rapat Internal', 7),
-    demoSession('session-demo-2', 'Persiapan Program Kerja · Periode 2027 (Simulasi)', 'Kepanitiaan / Event', 14),
+  members: [
+    {
+      id: 'admin-sekum',
+      username: 'sekum',
+      nim: 'sekum',
+      nama: 'Sekretaris Umum HIMESBANG',
+      bidangId: 'bph',
+      jabatanId: 'sekum',
+      role: 'sekum',
+      isAdmin: true,
+      password: 'sekum2027',
+      aktif: true,
+    },
+    {
+      id: 'admin-personalia',
+      username: 'personalia',
+      nim: 'personalia',
+      nama: 'Divisi Personalia HIMESBANG',
+      bidangId: 'personalia',
+      jabatanId: 'personalia',
+      role: 'personalia',
+      isAdmin: true,
+      password: 'personalia2027',
+      aktif: true,
+    },
   ],
+  logs: [],
+  sesiKegiatan: [],
   permohonanIzin: [],
   certificates: [],
   jadwalPiket: INITIAL_JADWAL_PIKET,
@@ -1043,9 +994,3 @@ export function hapusSesiLogin() {
   localStorage.removeItem(AUTH_SESSION_KEY);
   sessionStorage.removeItem(AUTH_SESSION_KEY);
 }
-
-export const demoAccounts = [
-  { username: 'sekum', password: 'sekum123', label: 'Login demo Sekum' },
-  { username: 'personalia', password: 'personalia123', label: 'Login demo Personalia' },
-  { username: 'pengurus01', password: 'pengurus123', label: 'Login demo Pengurus' },
-];

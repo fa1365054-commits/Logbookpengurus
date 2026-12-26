@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
-import { demoAccounts, getDetailJadwalReminder, getNamaHariIni } from '../data/initialData';
+import { getDetailJadwalReminder, getNamaHariIni } from '../data/initialData';
 import { useAuth } from '../context/AuthContext';
 import BrandHeader from '../components/BrandHeader';
 
@@ -31,17 +31,6 @@ export default function LoginPage() {
         return;
       }
       setError('');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const quickLogin = async (account) => {
-    setSubmitting(true);
-    try {
-      if (!await login(account.username, account.password, tetapMasuk)) {
-        setError('Login demo gagal. Periksa konfigurasi cloud atau data awal aplikasi.');
-      }
     } finally {
       setSubmitting(false);
     }
@@ -85,16 +74,7 @@ export default function LoginPage() {
               <button disabled={submitting} className="btn primary w-full py-3.5 disabled:opacity-60">{submitting ? 'Menghubungkan…' : 'Masuk'} <ArrowRight size={17} /></button>
             </form>
 
-            <div className="my-6 flex items-center gap-3"><div className="h-px flex-1 bg-slate-200" /><span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Demo cepat</span><div className="h-px flex-1 bg-slate-200" /></div>
-            <div className="space-y-2">
-              {demoAccounts.map((account) => (
-                <button key={account.username} type="button" disabled={submitting} onClick={() => quickLogin(account)}
-                  className="flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-bold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50">
-                  {account.label}<ArrowRight size={16} className="text-sky-700" />
-                </button>
-              ))}
-            </div>
-            <p className="mt-5 text-center text-[11px] leading-5 text-slate-400">Mode demo tersimpan di browser ini. Untuk penggunaan produksi, autentikasi dan data harus dipindahkan ke server dengan kontrol akses.</p>
+            <p className="mt-5 text-center text-[11px] leading-5 text-slate-400">Akun pengurus dikelola oleh admin HIMESBANG. Hubungi Sekum atau Personalia jika Anda belum memiliki akses.</p>
           </div>
           <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-live="polite">
             <div className="flex items-center justify-between gap-3">

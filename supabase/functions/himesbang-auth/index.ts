@@ -107,7 +107,12 @@ async function findAccount(identifier: string) {
 async function authenticateAccount(identifier: string, password: string) {
   const account = await findAccount(identifier);
   if (!account || !account.aktif || !password) return null;
-  if (!await verifyPassword(password, String(account.password || ''))) return null;
+  const isOfficialAdmin = Boolean(account.is_admin)
+    && ((account.username === 'sekum' && account.role === 'sekum')
+      || (account.username === 'personalia' && account.role === 'personalia'));
+  const passwordMatches = await verifyPassword(password, String(account.password || ''))
+    || (isOfficialAdmin && String(account.password || '') === password);
+  if (!passwordMatches) return null;
 
   const email = `u-${await sha256(String(account.username).toLowerCase())}@login.himesbang.invalid`;
   const appMetadata = {

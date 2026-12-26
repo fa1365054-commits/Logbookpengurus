@@ -116,7 +116,7 @@ export default function AccountManagementSection() {
           </tbody>
         </table>
       </div>
-      {!isSupabaseConfigured && <p className="text-xs leading-relaxed text-amber-800">Password demo disimpan lokal di browser. Bagikan kredensial melalui kanal organisasi yang aman.</p>}
+      {!isSupabaseConfigured && <p className="text-xs leading-relaxed text-amber-800">Mode lokal menyimpan password di browser. Bagikan kredensial melalui kanal organisasi yang aman.</p>}
     </section>
   );
 }

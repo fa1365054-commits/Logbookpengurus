@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ACCOUNTS_STORAGE_KEY, APP_DATA_STORAGE_KEY, DEFAULT_SEKRE_CONFIG, HARI_PIKET_OPERASIONAL,
-  JADWAL_PIKET_STORAGE_KEY, ORG_CONFIG, RADIUS_STORAGE_KEY, TUKAR_JADWAL_STORAGE_KEY,
+  JADWAL_PIKET_STORAGE_KEY, LOG_PIKET_SELESAI_KEY, ORG_CONFIG,
+  PIKET_TERLEWAT_LUNAS_KEY, RADIUS_STORAGE_KEY, TUKAR_JADWAL_STORAGE_KEY,
   ambilSesiLoginAktif,
   bisaAksesAdmin, bisaKelolaPengaturanPiket, buatAkunMassalDariDaftar,
-  getDaftarAkunPengurus, getDaftarJadwalTerlewat, getKoordinatSekretariat,
-  getDaftarPengajuanTukar,
+  getDaftarAkunPengurus, getDaftarJadwalTerlewat, getJadwalPiketAktif,
+  getKoordinatSekretariat, getDaftarPengajuanTukar,
   getTanggalOperasionalTerdekat, hapusSesiLogin, initialData, isHariOperasionalPiket,
   simpanSesiLogin, validasiLoginPengurus,
 } from '../data/initialData';
@@ -38,9 +39,181 @@ const normalizeName = (value) => String(value || '').trim().toLocaleLowerCase('i
 const localDateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const getWeekday = (date = new Date()) => WEEKDAYS[date.getDay()];
 const makeOfflineId = () => `offline-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+const ADMIN_USERNAMES = new Set(initialData.members.map((member) => normalizeName(member.username)));
 const normalizePiketSchedule = (schedule) => Object.fromEntries(
   HARI_PIKET_OPERASIONAL.map((day) => [day, Array.isArray(schedule?.[day]) ? schedule[day] : []]),
 );
+
+function isLegacyDemoMember(member) {
+  return Boolean(member && (
+    member.isDemo === true
+    || /^m\d{3}$/i.test(String(member.id || ''))
+    || /^pengurus\d+$/i.test(String(member.username || ''))
+    || /\bdemo\b/i.test(String(member.nama || ''))
+  ));
+}
+
+function isLegacyDemoRecord(record) {
+  return Boolean(record && (
+    record.isDemo === true
+    || /^(demo-|session-demo-|dummy-)/i.test(String(record.id || ''))
+    || /contoh data untuk demo aplikasi/i.test(String(record.catatan || record.deskripsi || ''))
+  ));
+}
+
+function sanitizeLocalData(source) {
+  const sourceMembers = Array.isArray(source.members)
+    ? source.members.filter((member) => member && typeof member === 'object')
+    : [];
+  const demoMembers = sourceMembers.filter(isLegacyDemoMember);
+  const idRemap = new Map();
+  const identifierRemap = new Map();
+  const adminMembers = initialData.members.map((defaults) => {
+    const previous = sourceMembers.find((member) =>
+      normalizeName(member.username || member.nim) === normalizeName(defaults.username));
+    const isLegacyDemo = isLegacyDemoMember(previous);
+    if (previous && isLegacyDemo) {
+      idRemap.set(String(previous.id), defaults.id);
+      [previous.id, previous.username, previous.nim, previous.nama].forEach((value) => {
+        if (value) identifierRemap.set(normalizeName(value), defaults.id);
+      });
+    }
+    return {
+      ...defaults,
+      ...(previous && !isLegacyDemo ? previous : {}),
+      id: previous && !isLegacyDemo ? previous.id : defaults.id,
+      username: defaults.username,
+      nim: defaults.nim,
+      nama: defaults.nama,
+      bidangId: defaults.bidangId,
+      jabatanId: defaults.jabatanId,
+      role: defaults.role,
+      isAdmin: true,
+      aktif: true,
+      password: previous && !isLegacyDemo ? previous.password || '' : defaults.password,
+    };
+  });
+  const remappedDemoIds = new Set(idRemap.keys());
+  const removedDemoIds = new Set(demoMembers
+    .map((member) => String(member.id || ''))
+    .filter((id) => id && !remappedDemoIds.has(id)));
+  const removedDemoNames = new Set(demoMembers
+    .filter((member) => !remappedDemoIds.has(String(member.id || '')))
+    .flatMap((member) => [member.nama, member.username, member.nim])
+    .filter(Boolean)
+    .map(normalizeName));
+  const keptMembers = sourceMembers.filter((member) =>
+    !isLegacyDemoMember(member) && !ADMIN_USERNAMES.has(normalizeName(member.username || member.nim)));
+  const members = [...adminMembers, ...keptMembers];
+
+  const resolveMemberReference = (value) => {
+    const text = String(value || '');
+    return idRemap.get(text) || identifierRemap.get(normalizeName(text)) || value;
+  };
+  const recordReferencesDemoMember = (record) => [
+    record.memberId, record.userId, record.pengurusId, record.pengajuId,
+    record.penggantiId, record.namaPengurus, record.namaPengaju, record.namaPengganti,
+    record.idTerlewat,
+  ].some((value) => {
+    const text = String(value || '');
+    return removedDemoIds.has(text)
+      || [...removedDemoIds].some((id) => id && text.includes(id))
+      || removedDemoNames.has(normalizeName(text));
+  });
+  const cleanRecords = (records = []) => (Array.isArray(records) ? records : [])
+    .filter((record) => record && typeof record === 'object')
+    .filter((record) => !isLegacyDemoRecord(record) && !recordReferencesDemoMember(record))
+    .map((record) => ({
+      ...record,
+      ...['memberId', 'userId', 'pengurusId', 'pengajuId', 'penggantiId'].reduce((mapped, key) => {
+        if (record[key]) mapped[key] = resolveMemberReference(record[key]);
+        return mapped;
+      }, {}),
+    }));
+  const sanitizeSchedule = (schedule) => Object.fromEntries(
+    HARI_PIKET_OPERASIONAL.map((day) => [
+      day,
+      (Array.isArray(schedule?.[day]) ? schedule[day] : [])
+        .filter((value) => !removedDemoIds.has(String(value))
+          && !removedDemoNames.has(normalizeName(value)))
+        .map(resolveMemberReference),
+    ]),
+  );
+  const piketSwapRequests = cleanRecords(
+    source.piketSwapRequests || getDaftarPengajuanTukar(),
+  );
+  const piketActive = Object.fromEntries(
+    Object.entries(source.piketActive || {})
+      .filter(([id]) => !removedDemoIds.has(id))
+      .map(([id, value]) => [resolveMemberReference(id), value]),
+  );
+  const cleaned = {
+    ...source,
+    members,
+    logs: cleanRecords(source.logs),
+    sesiKegiatan: (Array.isArray(source.sesiKegiatan) ? source.sesiKegiatan : [])
+      .filter((session) => !isLegacyDemoRecord(session)),
+    permohonanIzin: cleanRecords(source.permohonanIzin),
+    certificates: cleanRecords(source.certificates),
+    jadwalPiket: sanitizeSchedule(source.jadwalPiket),
+    piketReports: cleanRecords(source.piketReports),
+    piketPermissions: cleanRecords(source.piketPermissions),
+    piketSwapRequests,
+    piketActive,
+  };
+  const positionById = new Map((cleaned.jabatan || []).map((position) => [position.id, position]));
+  const departmentById = new Map((cleaned.bidang || []).map((department) => [department.id, department]));
+  const accountCache = cleaned.members.map((member) => ({
+    id: member.id,
+    username: member.username || member.nim || '',
+    nim: member.nim || member.username || '',
+    nama: member.nama || '',
+    divisi: departmentById.get(member.bidangId)?.nama || member.bidang || 'Pengurus',
+    bidangId: member.bidangId,
+    jabatanId: member.jabatanId,
+    role: member.role || positionById.get(member.jabatanId)?.id || 'pengurus',
+    isAdmin: Boolean(positionById.get(member.jabatanId)?.isAdminEvaluator || member.isAdmin),
+    aktif: member.aktif !== false,
+    password: member.password || '',
+  }));
+  const savedAccounts = (() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(ACCOUNTS_STORAGE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  })();
+  const cachedUsernames = new Set(accountCache.map((account) => normalizeName(account.username)));
+  savedAccounts.filter((account) => account && typeof account === 'object'
+    && !isLegacyDemoMember(account)
+    && !ADMIN_USERNAMES.has(normalizeName(account.username || account.nim))
+    && !cachedUsernames.has(normalizeName(account.username || account.nim)))
+    .forEach((account) => accountCache.push(account));
+
+  const standaloneSchedule = getJadwalPiketAktif();
+  try {
+    const savedSchedule = JSON.parse(localStorage.getItem(JADWAL_PIKET_STORAGE_KEY) || 'null');
+    if (savedSchedule && typeof savedSchedule === 'object' && !Array.isArray(savedSchedule)) {
+      localStorage.setItem(JADWAL_PIKET_STORAGE_KEY, JSON.stringify(sanitizeSchedule(savedSchedule)));
+    } else {
+      localStorage.setItem(JADWAL_PIKET_STORAGE_KEY, JSON.stringify(sanitizeSchedule(standaloneSchedule)));
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+    localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(accountCache));
+    localStorage.setItem(TUKAR_JADWAL_STORAGE_KEY, JSON.stringify(piketSwapRequests));
+    localStorage.removeItem(LEGACY_KEY);
+    for (const key of [LOG_PIKET_SELESAI_KEY, PIKET_TERLEWAT_LUNAS_KEY]) {
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      localStorage.setItem(key, JSON.stringify(cleanRecords(saved)));
+    }
+    const activeId = ambilSesiLoginAktif();
+    if (removedDemoIds.has(String(activeId || ''))) hapusSesiLogin();
+  } catch (error) {
+    console.error('Gagal membersihkan cache demo dari localStorage:', error);
+  }
+  return cleaned;
+}
 
 function migrateLegacyData() {
   const raw = localStorage.getItem(LEGACY_KEY);
@@ -101,7 +274,7 @@ function loadData() {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) {
     const parsed = JSON.parse(stored);
-    return {
+    return sanitizeLocalData({
       ...clone(initialData),
       ...parsed,
       bidang: parsed.bidang || clone(initialData.bidang),
@@ -124,9 +297,9 @@ function loadData() {
       piketPermissions: parsed.piketPermissions || [],
       piketSwapRequests: parsed.piketSwapRequests || getDaftarPengajuanTukar(),
       piketActive: parsed.piketActive || {},
-    };
+    });
   }
-  return migrateLegacyData();
+  return sanitizeLocalData(migrateLegacyData());
 }
 
 function hasEvaluatorAccess(data, member) {

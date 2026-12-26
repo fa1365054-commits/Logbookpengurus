@@ -27,17 +27,16 @@ Sebelum mengaktifkan koneksi:
 
 Jika Supabase tidak tersedia, aplikasi tetap memakai penyimpanan lokal browser. Data lokal bukan salinan lintas perangkat dan tidak dapat disinkronkan sebelum pengguna berhasil login ke cloud. Foto di bucket public dapat diakses siapa pun yang memiliki URL.
 
-## Akun demo
+## Akun admin awal
 
-Halaman login menyediakan quick login:
+Pada inisialisasi lokal tersedia dua akun admin:
 
-| Peran | Username | Password |
+| Peran | Username/NIM | Password awal |
 | --- | --- | --- |
-| Sekum / evaluator | `sekum` | `sekum123` |
-| Personalia / evaluator | `personalia` | `personalia123` |
-| Pengurus biasa | `pengurus01` | `pengurus123` |
+| Sekretaris Umum | `sekum` | `sekum2027` |
+| Personalia | `personalia` | `personalia2027` |
 
-Data awal berisi 60 akun simulasi. Pengurus biasa hanya menerima data logbook pribadinya pada konteks aplikasi; skor dan rekap hanya diberikan ke halaman evaluator.
+Ganti password awal setelah login. Admin dapat menambahkan atau mengimpor daftar pengurus melalui Master Data.
 
 ## Import pengurus
 
