@@ -12,7 +12,9 @@ import {
 } from '../data/initialData';
 import { haversineDistance } from '../utils/geoValidator';
 import { enqueueOfflineSubmission, listenForNetworkRestore, syncOfflineQueue } from '../utils/offlineQueue';
-import { loginPengurusCloud, callHimesbangAuth, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  loginPengurusCloud, callHimesbangAuth, formatCloudError, isSupabaseConfigured, supabase,
+} from '../lib/supabase';
 import {
   fetchCloudSnapshot, mapProfile, seedCloudConfiguration, syncChangedCloudData,
   upsertCloudLog, uploadEvidenceIfOnline,
@@ -552,14 +554,20 @@ export function AuthProvider({ children }) {
   };
 
   const login = async (username, password, tetapMasuk = true) => {
-    if (isSupabaseConfigured && navigator.onLine) {
+    if (navigator.onLine && !isSupabaseConfigured) {
+      const error = new Error('Login cloud tidak dapat dijalankan: VITE_SUPABASE_URL atau VITE_SUPABASE_ANON_KEY belum dikonfigurasi.');
+      setCloudStatus('error');
+      setStorageError(error.message);
+      throw error;
+    }
+    if (navigator.onLine) {
       setCloudStatus('connecting');
       try {
         const profile = await loginPengurusCloud(username, password);
         const admin = Boolean(profile.is_admin)
           || ['admin', 'sekum', 'personalia'].includes(String(profile.role || '').toLowerCase());
-        await seedCloudConfiguration(dataRef.current, admin);
-        const cloudSnapshot = await fetchCloudSnapshot(dataRef.current, profile.id, admin);
+        await seedCloudConfiguration(initialData, admin);
+        const cloudSnapshot = await fetchCloudSnapshot(initialData, profile.id, admin);
         const profileMember = mapProfile(profile, cloudSnapshot);
         cloudSnapshot.members = [
           ...cloudSnapshot.members.filter((member) => member.id !== profileMember.id),
@@ -587,8 +595,9 @@ export function AuthProvider({ children }) {
       } catch (error) {
         await supabase.auth.signOut();
         setCloudStatus('error');
-        setStorageError(error.message || 'Login cloud gagal. Periksa akun dan koneksi Supabase.');
-        return false;
+        const message = formatCloudError(error);
+        setStorageError(message);
+        throw new Error(message);
       }
     }
 

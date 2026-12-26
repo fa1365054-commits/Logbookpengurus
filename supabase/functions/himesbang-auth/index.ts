@@ -6,15 +6,30 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+const supabaseUrl = Deno.env.get('SUPABASE_URL');
+const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
+const missingConfiguration = [
+  !supabaseUrl && 'SUPABASE_URL',
+  !serviceRoleKey && 'SUPABASE_SERVICE_ROLE_KEY',
+  !anonKey && 'SUPABASE_ANON_KEY',
+].filter(Boolean);
+const adminClient = supabaseUrl && serviceRoleKey ? createClient(supabaseUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
-});
-const publicClient = createClient(supabaseUrl, anonKey, {
+}) : null;
+const publicClient = supabaseUrl && anonKey ? createClient(supabaseUrl, anonKey, {
   auth: { autoRefreshToken: false, persistSession: false },
-});
+}) : null;
+
+function getAdminClient() {
+  if (!adminClient) throw new Error('Klien Supabase Admin tidak tersedia.');
+  return adminClient;
+}
+
+function getPublicClient() {
+  if (!publicClient) throw new Error('Klien Supabase publik tidak tersedia.');
+  return publicClient;
+}
 
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -49,6 +64,14 @@ async function hashPassword(password: string) {
     iterations,
   }, key, 256);
   return `pbkdf2-sha256$${iterations}$${bytesToBase64(salt)}$${bytesToBase64(new Uint8Array(derived))}`;
+}
+
+function errorMessage(error: unknown) {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String(error.message);
+  }
+  return String(error);
 }
 
 async function verifyPassword(password: string, stored: string) {
@@ -90,13 +113,13 @@ function accountProfile(account: Record<string, unknown>) {
 
 async function findAccount(identifier: string) {
   const normalized = identifier.trim();
-  const byUsername = await adminClient.from('pengurus_accounts')
+  const byUsername = await getAdminClient().from('pengurus_accounts')
     .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
     .ilike('username', normalized)
     .maybeSingle();
   if (byUsername.error) throw byUsername.error;
   if (byUsername.data) return byUsername.data;
-  const byNim = await adminClient.from('pengurus_accounts')
+  const byNim = await getAdminClient().from('pengurus_accounts')
     .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
     .ilike('nim', normalized)
     .maybeSingle();
@@ -125,41 +148,76 @@ async function authenticateAccount(identifier: string, password: string) {
     himesbang_role: account.role,
     is_himesbang_admin: Boolean(account.is_admin),
   };
+  const syncAuthUser = async (userId: string) => {
+    const { error } = await getAdminClient().auth.admin.updateUserById(userId, {
+      email,
+      password,
+      email_confirm: true,
+      app_metadata: appMetadata,
+    });
+    if (error) throw error;
+    return userId;
+  };
+  const findAuthUserByEmail = async () => {
+    const perPage = 1000;
+    for (let page = 1; ; page += 1) {
+      const { data, error } = await getAdminClient().auth.admin.listUsers({ page, perPage });
+      if (error) throw error;
+      const existing = data.users.find((user) => user.email?.toLowerCase() === email);
+      if (existing) return existing.id;
+      if (data.users.length < perPage) return null;
+    }
+  };
   let authUserId = account.supabase_user_id;
   if (authUserId) {
-    const { error } = await adminClient.auth.admin.updateUserById(authUserId, {
-      email,
-      password,
-      email_confirm: true,
-      app_metadata: appMetadata,
-    });
-    if (error) throw error;
+    try {
+      authUserId = await syncAuthUser(authUserId);
+    } catch (syncError) {
+      authUserId = await findAuthUserByEmail();
+      if (!authUserId) {
+        throw new Error(`User Auth tertaut gagal disinkronkan: ${errorMessage(syncError)}`);
+      }
+      authUserId = await syncAuthUser(authUserId);
+    }
   } else {
-    const { data, error } = await adminClient.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      app_metadata: appMetadata,
-    });
-    if (error) throw error;
-    authUserId = data.user.id;
-    const { error: updateError } = await adminClient.from('pengurus_accounts')
+    authUserId = await findAuthUserByEmail();
+    if (authUserId) {
+      authUserId = await syncAuthUser(authUserId);
+    } else {
+      const { data, error } = await getAdminClient().auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        app_metadata: appMetadata,
+      });
+      if (error) {
+        authUserId = await findAuthUserByEmail();
+        if (!authUserId) throw error;
+        authUserId = await syncAuthUser(authUserId);
+      } else {
+        authUserId = data.user.id;
+      }
+    }
+  }
+  if (authUserId !== account.supabase_user_id) {
+    const { error: updateError } = await getAdminClient().from('pengurus_accounts')
       .update({ supabase_user_id: authUserId })
       .eq('id', account.id);
     if (updateError) throw updateError;
   }
   if (!String(account.password).startsWith('pbkdf2-sha256$')) {
-    const { error } = await adminClient.from('pengurus_accounts')
+    const { error } = await getAdminClient().from('pengurus_accounts')
       .update({ password: await hashPassword(password) })
       .eq('id', account.id);
     if (error) throw error;
   }
 
-  const { data: sessionData, error: loginError } = await publicClient.auth.signInWithPassword({
+  const { data: sessionData, error: loginError } = await getPublicClient().auth.signInWithPassword({
     email,
     password,
   });
-  if (loginError || !sessionData.session) return null;
+  if (loginError) throw loginError;
+  if (!sessionData.session) throw new Error('Supabase Auth tidak mengembalikan sesi login.');
   return {
     session: {
       access_token: sessionData.session.access_token,
@@ -172,9 +230,9 @@ async function authenticateAccount(identifier: string, password: string) {
 async function authenticatedAccount(request: Request) {
   const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
   if (!token) return null;
-  const { data, error } = await adminClient.auth.getUser(token);
+  const { data, error } = await getAdminClient().auth.getUser(token);
   if (error || !data.user) return null;
-  const { data: account, error: accountError } = await adminClient.from('pengurus_accounts')
+  const { data: account, error: accountError } = await getAdminClient().from('pengurus_accounts')
     .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
     .eq('supabase_user_id', data.user.id)
     .maybeSingle();
@@ -193,11 +251,11 @@ async function changePassword(request: Request, body: Record<string, unknown>) {
   if (!await verifyPassword(oldPassword, String(current.account.password || ''))) {
     return response({ error: 'Password saat ini tidak sesuai.' }, 400);
   }
-  const { error: authError } = await adminClient.auth.admin.updateUserById(current.user.id, {
+  const { error: authError } = await getAdminClient().auth.admin.updateUserById(current.user.id, {
     password: newPassword,
   });
   if (authError) return response({ error: authError.message }, 400);
-  const { error } = await adminClient.from('pengurus_accounts')
+  const { error } = await getAdminClient().from('pengurus_accounts')
     .update({ password: await hashPassword(newPassword) })
     .eq('id', current.account.id);
   if (error) return response({ error: error.message }, 500);
@@ -211,7 +269,7 @@ async function resetPassword(request: Request, body: Record<string, unknown>) {
     return response({ error: 'Hanya evaluator yang dapat mereset password.' }, 403);
   }
   const targetId = String(body.targetId || '');
-  const { data: target, error: targetError } = await adminClient.from('pengurus_accounts')
+  const { data: target, error: targetError } = await getAdminClient().from('pengurus_accounts')
     .select('id, username, nim, supabase_user_id')
     .eq('id', targetId)
     .maybeSingle();
@@ -219,12 +277,12 @@ async function resetPassword(request: Request, body: Record<string, unknown>) {
   const newPassword = String(target.nim || target.username);
   const hashed = await hashPassword(newPassword);
   if (target.supabase_user_id) {
-    const { error } = await adminClient.auth.admin.updateUserById(target.supabase_user_id, {
+    const { error } = await getAdminClient().auth.admin.updateUserById(target.supabase_user_id, {
       password: newPassword,
     });
     if (error) return response({ error: error.message }, 400);
   }
-  const { error } = await adminClient.from('pengurus_accounts')
+  const { error } = await getAdminClient().from('pengurus_accounts')
     .update({ password: hashed })
     .eq('id', target.id);
   if (error) return response({ error: error.message }, 500);
@@ -259,7 +317,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
     if (typeof account.password === 'string' && account.password.length > 0) {
       row.password = await hashPassword(account.password);
     } else {
-      const { data: existing, error } = await adminClient.from('pengurus_accounts')
+      const { data: existing, error } = await getAdminClient().from('pengurus_accounts')
         .select('id')
         .eq('id', id)
         .maybeSingle();
@@ -268,7 +326,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
     }
     rows.push(row);
   }
-  const { error } = await adminClient.from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
+  const { error } = await getAdminClient().from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
   if (error) return response({ error: error.message }, 500);
   return response({ status: 'saved', count: rows.length });
 }
@@ -279,7 +337,7 @@ async function listAccounts(request: Request) {
     || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
     return response({ error: 'Hanya evaluator yang dapat melihat daftar akun.' }, 403);
   }
-  const { data, error } = await adminClient.from('pengurus_accounts')
+  const { data, error } = await getAdminClient().from('pengurus_accounts')
     .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, created_at')
     .order('nama');
   if (error) return response({ error: error.message }, 500);
@@ -289,13 +347,23 @@ async function listAccounts(request: Request) {
 Deno.serve(async (request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (request.method !== 'POST') return response({ error: 'Method not allowed.' }, 405);
+  if (missingConfiguration.length) {
+    return response({
+      error: `Konfigurasi Edge Function belum lengkap: ${missingConfiguration.join(', ')}.`,
+    }, 500);
+  }
   try {
     const body = await request.json() as Record<string, unknown>;
     const action = String(body.action || '');
     if (action === 'login') {
+      const identifier = String(body.identifier || '').trim();
+      const password = String(body.password || '');
+      if (!identifier || !password) {
+        return response({ error: 'Username/NIM dan password wajib diisi.' }, 400);
+      }
       const result = await authenticateAccount(
-        String(body.identifier || ''),
-        String(body.password || ''),
+        identifier,
+        password,
       );
       return result
         ? response(result)
@@ -308,6 +376,6 @@ Deno.serve(async (request) => {
     return response({ error: 'Action tidak dikenali.' }, 400);
   } catch (error) {
     console.error('himesbang-auth request failed:', error);
-    return response({ error: 'Permintaan autentikasi gagal diproses.' }, 500);
+    return response({ error: `Permintaan autentikasi gagal: ${errorMessage(error)}` }, 500);
   }
 });

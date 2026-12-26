@@ -164,7 +164,7 @@ export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
   }));
   return {
     ...data,
-    members: members.length ? members : data.members,
+    members,
     logs: logRows,
     piketReports: piketRows,
     jadwalPiket: schedule || data.jadwalPiket,

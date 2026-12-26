@@ -31,6 +31,46 @@ export const supabase = isSupabaseConfigured
   })
   : null;
 
+async function invokeHimesbangAuth(action, payload = {}) {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+  const { data, error } = await supabase.functions.invoke('himesbang-auth', {
+    body: { action, ...payload },
+  });
+  if (error) {
+    const context = error.context;
+    let responseBody = null;
+    if (context && typeof context.clone === 'function') {
+      try {
+        responseBody = await context.clone().json();
+      } catch {
+        responseBody = null;
+      }
+    }
+    const status = context?.status || error.status;
+    const message = responseBody?.error
+      || responseBody?.message
+      || context?.message
+      || error.message
+      || 'Panggilan Edge Function gagal.';
+    throw new Error(`${status ? `HTTP ${status}: ` : ''}${message}`);
+  }
+  if (typeof data?.error === 'string') throw new Error(data.error);
+  return data;
+}
+
+export function formatCloudError(error) {
+  if (typeof error?.message === 'string' && /^HTTP \d+:/.test(error.message)) {
+    return error.message;
+  }
+  const parts = [];
+  if (error?.status) parts.push(`HTTP ${error.status}`);
+  if (error?.code) parts.push(`kode ${error.code}`);
+  if (error?.message) parts.push(error.message);
+  if (error?.details) parts.push(`Detail: ${error.details}`);
+  if (error?.hint) parts.push(`Petunjuk: ${error.hint}`);
+  return parts.length ? parts.join(' — ') : String(error || 'Kesalahan cloud tidak diketahui.');
+}
+
 export async function uploadWatermarkedEvidence(dataUrl, folder, accountId) {
   if (!supabase || !dataUrl?.startsWith('data:image/')) {
     throw new Error('Bukti foto atau koneksi Supabase tidak tersedia.');
@@ -49,24 +89,15 @@ export async function uploadWatermarkedEvidence(dataUrl, folder, accountId) {
 }
 
 export async function loginPengurusCloud(identifier, password) {
-  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-  const { data, error } = await supabase.functions.invoke('himesbang-auth', {
-    body: { action: 'login', identifier, password },
-  });
-  if (error) throw error;
+  const data = await invokeHimesbangAuth('login', { identifier, password });
   if (!data?.session?.access_token || !data?.session?.refresh_token || !data?.profile) {
-    throw new Error('Respons autentikasi Supabase tidak lengkap.');
+    throw new Error('Respons Edge Function tidak lengkap: session atau profile tidak tersedia.');
   }
   const { error: sessionError } = await supabase.auth.setSession(data.session);
-  if (sessionError) throw sessionError;
+  if (sessionError) throw new Error(`Gagal memasang sesi Supabase: ${formatCloudError(sessionError)}`);
   return data.profile;
 }
 
 export async function callHimesbangAuth(action, payload = {}) {
-  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-  const { data, error } = await supabase.functions.invoke('himesbang-auth', {
-    body: { action, ...payload },
-  });
-  if (error) throw error;
-  return data;
+  return invokeHimesbangAuth(action, payload);
 }

@@ -25,12 +25,14 @@ export default function LoginPage() {
   const submit = async (event) => {
     event.preventDefault();
     setSubmitting(true);
+    setError('');
     try {
       if (!await login(form.username, form.password, tetapMasuk)) {
-        setError('Username atau password salah, akun nonaktif, atau layanan cloud belum tersedia.');
+        setError('Username atau password tidak cocok, atau akun tidak aktif.');
         return;
       }
-      setError('');
+    } catch (loginError) {
+      setError(loginError?.message || String(loginError));
     } finally {
       setSubmitting(false);
     }
