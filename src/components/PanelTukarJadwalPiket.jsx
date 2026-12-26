@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, X } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
 import {
-  HARI_PIKET, TUKAR_JADWAL_STORAGE_KEY, bisaKelolaPengaturanPiket,
-  cekKetersediaanKsmHari, getDaftarPengajuanTukar, prosesTukarJadwalAktif,
+  HARI_PIKET, bisaKelolaPengaturanPiket,
+  cekKetersediaanKsmHari, prosesTukarJadwalAktif,
 } from '../data/initialData';
 
 const statusLabel = {
@@ -19,9 +19,12 @@ const statusStyle = {
 };
 
 export default function PanelTukarJadwalPiket() {
-  const { user, bidang, piketAllMembers, jadwalPiket, replacePiketSchedule } = useLogbook();
+  const {
+    user, piketAllMembers, jadwalPiket, piketSwapRequests = [],
+    replacePiketSchedule, replacePiketSwapRequests,
+  } = useLogbook();
   const isApprover = bisaKelolaPengaturanPiket(user.role);
-  const [requests, setRequests] = useState(getDaftarPengajuanTukar);
+  const [requests, setRequests] = useState(piketSwapRequests);
   const [originDay, setOriginDay] = useState('');
   const [targetDay, setTargetDay] = useState('');
   const [peerId, setPeerId] = useState('');
@@ -30,7 +33,7 @@ export default function PanelTukarJadwalPiket() {
 
   useEffect(() => {
     const refresh = () => {
-      setRequests(getDaftarPengajuanTukar());
+      setRequests(piketSwapRequests);
       refreshKsm((revision) => revision + 1);
     };
     window.addEventListener('storage', refresh);
@@ -39,7 +42,7 @@ export default function PanelTukarJadwalPiket() {
       window.removeEventListener('storage', refresh);
       window.removeEventListener('piket-status-updated', refresh);
     };
-  }, []);
+  }, [piketSwapRequests]);
 
   const memberById = useMemo(() => new Map(piketAllMembers.map((member) => [member.id, member])), [piketAllMembers]);
   const ownDays = HARI_PIKET.filter((day) => (jadwalPiket[day] || []).includes(user.id));
@@ -63,15 +66,13 @@ export default function PanelTukarJadwalPiket() {
     : requests.filter((request) => request.pengajuId === user.id || request.penggantiId === user.id);
 
   const saveRequests = (nextRequests) => {
-    try {
-      localStorage.setItem(TUKAR_JADWAL_STORAGE_KEY, JSON.stringify(nextRequests));
-      setRequests(nextRequests);
-      window.dispatchEvent(new Event('piket-status-updated'));
-      return true;
-    } catch (error) {
-      setMessage(`Pengajuan tukar jadwal gagal disimpan: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+    if (!replacePiketSwapRequests(nextRequests)) {
+      setMessage('Pengajuan tukar jadwal gagal disimpan. Periksa penyimpanan lokal dan status cloud.');
       return false;
     }
+    setRequests(nextRequests);
+    window.dispatchEvent(new Event('piket-status-updated'));
+    return true;
   };
 
   const submitRequest = () => {

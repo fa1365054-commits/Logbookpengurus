@@ -10,6 +10,7 @@ export default function LoginPage() {
   const [tetapMasuk, setTetapMasuk] = useState(true);
   const [jadwalHariIni, setJadwalHariIni] = useState(() => getDetailJadwalReminder(getNamaHariIni()));
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const refreshSchedule = () => setJadwalHariIni(getDetailJadwalReminder(getNamaHariIni()));
@@ -21,17 +22,29 @@ export default function LoginPage() {
     };
   }, []);
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
-    if (!login(form.username, form.password, tetapMasuk)) {
-      setError('Username atau password salah, atau akun sedang nonaktif.');
-      return;
+    setSubmitting(true);
+    try {
+      if (!await login(form.username, form.password, tetapMasuk)) {
+        setError('Username atau password salah, akun nonaktif, atau layanan cloud belum tersedia.');
+        return;
+      }
+      setError('');
+    } finally {
+      setSubmitting(false);
     }
-    setError('');
   };
 
-  const quickLogin = (account) => {
-    if (!login(account.username, account.password, tetapMasuk)) setError('Login demo gagal. Periksa data awal aplikasi.');
+  const quickLogin = async (account) => {
+    setSubmitting(true);
+    try {
+      if (!await login(account.username, account.password, tetapMasuk)) {
+        setError('Login demo gagal. Periksa konfigurasi cloud atau data awal aplikasi.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -69,13 +82,13 @@ export default function LoginPage() {
                 Tetap masuk di perangkat ini (Auto-Login)
               </label>
               {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
-              <button className="btn primary w-full py-3.5">Masuk <ArrowRight size={17} /></button>
+              <button disabled={submitting} className="btn primary w-full py-3.5 disabled:opacity-60">{submitting ? 'Menghubungkan…' : 'Masuk'} <ArrowRight size={17} /></button>
             </form>
 
             <div className="my-6 flex items-center gap-3"><div className="h-px flex-1 bg-slate-200" /><span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Demo cepat</span><div className="h-px flex-1 bg-slate-200" /></div>
             <div className="space-y-2">
               {demoAccounts.map((account) => (
-                <button key={account.username} type="button" onClick={() => quickLogin(account)}
+                <button key={account.username} type="button" disabled={submitting} onClick={() => quickLogin(account)}
                   className="flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-bold text-slate-700 transition hover:border-sky-300 hover:bg-sky-50">
                   {account.label}<ArrowRight size={16} className="text-sky-700" />
                 </button>

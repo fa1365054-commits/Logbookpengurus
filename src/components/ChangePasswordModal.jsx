@@ -7,8 +7,9 @@ export default function ChangePasswordModal({ onClose }) {
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
     setMessage('');
     setError('');
@@ -16,13 +17,20 @@ export default function ChangePasswordModal({ onClose }) {
       setError('Konfirmasi password baru tidak sama.');
       return;
     }
-    const result = updateOwnPassword(form.current, form.next);
-    if (result.status === 'error') {
-      setError(result.message);
-      return;
+    setSaving(true);
+    try {
+      const result = await updateOwnPassword(form.current, form.next);
+      if (result.status === 'error') {
+        setError(result.message);
+        return;
+      }
+      setForm({ current: '', next: '', confirm: '' });
+      setMessage('Password berhasil diubah. Sesi Anda tetap aktif.');
+    } catch (reason) {
+      setError(reason.message || 'Password gagal diperbarui.');
+    } finally {
+      setSaving(false);
     }
-    setForm({ current: '', next: '', confirm: '' });
-    setMessage('Password berhasil diubah. Sesi Anda tetap aktif.');
   };
 
   return (
@@ -45,7 +53,7 @@ export default function ChangePasswordModal({ onClose }) {
           {message && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{message}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn border border-slate-200 bg-white text-slate-700 hover:bg-slate-50" onClick={onClose}>Tutup</button>
-            <button className="btn primary">Simpan Password</button>
+            <button disabled={saving} className="btn primary disabled:opacity-60">{saving ? 'Menyimpan…' : 'Simpan Password'}</button>
           </div>
         </form>
       </section>

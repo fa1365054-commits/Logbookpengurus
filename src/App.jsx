@@ -33,7 +33,7 @@ function ProtectedDashboard({ unlocked, onUnlock, onLock }) {
 }
 
 function Application() {
-  const { user, isAuthenticated, isAdminEvaluator, logout } = useAuth();
+  const { user, isAuthenticated, isAdminEvaluator, cloudStatus, logout } = useAuth();
   const [tab, setTab] = useState('Logbook');
   const [gateRevision, setGateRevision] = useState(0);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -82,6 +82,8 @@ function Application() {
                 {offline.online ? <Wifi size={13} /> : <WifiOff size={13} />}{offline.online ? 'Online' : 'Mode Offline'}
                 {offline.count > 0 && <span className="ml-1 inline-flex items-center gap-1 border-l border-current/30 pl-1.5"><CloudOff size={12} />{offline.count}</span>}
               </span>
+              {cloudStatus === 'connected' && <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300/30 bg-emerald-400/10 px-2 py-1 text-[10px] font-bold text-emerald-100 sm:px-2.5 sm:text-xs"><Database size={13} />Cloud Terhubung</span>}
+              {cloudStatus === 'syncing' && <span className="inline-flex items-center gap-1 rounded-full border border-sky-300/30 bg-sky-400/10 px-2 py-1 text-[10px] font-bold text-sky-100 sm:px-2.5 sm:text-xs"><Database size={13} />Menyinkronkan Cloud</span>}
               <div className="hidden text-right sm:block"><p className="max-w-48 truncate text-sm font-bold">{user.nama}</p><p className="text-[11px] text-blue-200">{isAdminEvaluator ? `${user.jabatan} · Evaluator` : `${user.jabatan} · ${user.bidang}`}</p></div>
               <button className="btn hidden !min-h-9 !px-3 !py-1.5 text-xs text-blue-100 hover:bg-white/10 md:inline-flex" onClick={() => setPasswordOpen(true)}><KeyRound size={15} />Ubah Password</button>
               <button className="btn hidden !min-h-9 !px-3 !py-1.5 text-xs text-blue-100 hover:bg-white/10 md:inline-flex" onClick={handleLogout}><LogOut size={15} />Keluar</button>

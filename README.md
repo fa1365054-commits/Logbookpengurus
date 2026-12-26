@@ -14,6 +14,19 @@ npm run build
 
 Kamera dan GPS memerlukan izin browser serta HTTPS atau `localhost`. Bukti foto diambil langsung dari kamera perangkat, diperiksa dengan tiga sampel lokasi, lalu diberi watermark pada canvas.
 
+## Supabase (opsional)
+
+Untuk memakai akun dan data cloud, isi `.env.local` dan environment Vercel dengan `VITE_SUPABASE_URL` serta `VITE_SUPABASE_ANON_KEY`. Jangan pernah menaruh service-role key pada variabel `VITE_*`.
+
+Sebelum mengaktifkan koneksi:
+
+1. Terapkan `supabase/migrations/20261226000000_himesbang_cloud_security.sql` melalui SQL Editor Supabase. Migration ini mengaktifkan RLS dan mengasumsikan kolom `id` pada tabel logbook dan pengajuan tukar jadwal bertipe UUID.
+2. Buat bucket Storage bernama `bukti-piket` dan tandai sebagai public agar bukti memiliki URL publik.
+3. Deploy Edge Function `himesbang-auth` dari `supabase/functions/himesbang-auth`. Pastikan environment function berisi `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY`; service-role key hanya boleh berada di server.
+4. Pastikan akun awal sudah tersedia di `pengurus_accounts`. Hash SHA-256 lama akan ditingkatkan menjadi PBKDF2 server-side saat login pertama yang berhasil.
+
+Jika Supabase tidak tersedia, aplikasi tetap memakai penyimpanan lokal browser. Data lokal bukan salinan lintas perangkat dan tidak dapat disinkronkan sebelum pengguna berhasil login ke cloud. Foto di bucket public dapat diakses siapa pun yang memiliki URL.
+
 ## Akun demo
 
 Halaman login menyediakan quick login:
@@ -50,10 +63,8 @@ Nama bidang dan jabatan harus sama dengan master data. Status `Nonaktif` membuat
 - Pengiriman saat offline disimpan di IndexedDB (dengan fallback `localStorage`) dan antrean dicoba kembali saat koneksi pulih atau diminta dari halaman riwayat.
 - Evaluator dapat membuat sertifikat Best Staff bulanan dan mengunduhnya sebagai PNG atau PDF.
 
-Antrean offline saat ini hanya menyinkronkan data ke penyimpanan lokal browser. Tanpa backend, data tidak terkirim ke server, perangkat lain, atau evaluator secara daring; gunakan backend dengan autentikasi dan kontrol akses sebelum mengandalkan fitur ini untuk operasi lintas perangkat.
-
 ## Catatan keamanan
 
-Aplikasi ini adalah prototipe sisi-klien: akun dan password, PIN, sesi persisten, serta data disimpan di browser (`localStorage` / `sessionStorage`). Fitur salin kredensial secara sengaja mengekspos password untuk distribusi organisasi dan sebaiknya hanya digunakan melalui kanal tepercaya. Kunci PIN dashboard mengurangi akses tanpa sengaja pada sesi browser, tetapi bukan pengganti autentikasi server dan dapat dilewati oleh pengguna yang mengubah kode atau penyimpanan browser. Pembatasan role mencegah skor muncul pada state/context dan halaman pengurus biasa, tetapi tidak memberi privasi kuat terhadap pemeriksaan penyimpanan browser. Antrean offline juga hanya menyimpan data lokal; tidak ada backend untuk sinkronisasi lintas perangkat. Untuk produksi, pindahkan autentikasi, validasi izin, dan penyimpanan ke backend dengan kontrol akses per peran.
+Akun cloud diverifikasi oleh Edge Function; RLS membatasi pembacaan dan perubahan data berdasarkan akun. Data yang dibuat offline tetap berada di perangkat sampai koneksi cloud tersedia. PIN dashboard tetap hanya perlindungan UI, bukan pengganti role server. Jika memakai mode lokal, akun dan data tetap berada di browser (`localStorage` / `sessionStorage`), sehingga perlindungan lintas perangkat tidak tersedia. Fitur salin/reset kredensial mengekspos password awal dan hanya boleh digunakan melalui kanal tepercaya.
 
 Ekstraksi PDF/gambar KSM melalui Gemini Flash bersifat opsional dan hanya berjalan setelah operator menyetujui pengiriman file ke Google. `VITE_GEMINI_API_KEY` terpapar di bundle browser dan tidak aman sebagai secret produksi; gunakan backend proxy dengan pembatasan akses dan kuota. Teks KSM, jadwal, koordinat sekretariat, dan pengajuan tukar jadwal selain itu tersimpan lokal di browser.

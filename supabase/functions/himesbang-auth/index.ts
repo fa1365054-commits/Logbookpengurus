@@ -1,0 +1,308 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
+const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
+const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const publicClient = createClient(supabaseUrl, anonKey, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+
+function response(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+async function sha256(value: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function bytesToBase64(bytes: Uint8Array) {
+  let binary = '';
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string) {
+  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+}
+
+async function hashPassword(password: string) {
+  const iterations = 310000;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const derived = await crypto.subtle.deriveBits({
+    name: 'PBKDF2',
+    hash: 'SHA-256',
+    salt,
+    iterations,
+  }, key, 256);
+  return `pbkdf2-sha256$${iterations}$${bytesToBase64(salt)}$${bytesToBase64(new Uint8Array(derived))}`;
+}
+
+async function verifyPassword(password: string, stored: string) {
+  if (/^(sha256\$)?[a-f0-9]{64}$/i.test(stored)) {
+    const expected = stored.replace(/^sha256\$/i, '').toLowerCase();
+    return await sha256(password) === expected;
+  }
+  const [scheme, iterationText, saltText, hashText] = stored.split('$');
+  const iterations = Number(iterationText);
+  if (scheme !== 'pbkdf2-sha256' || !Number.isInteger(iterations)
+    || iterations < 100000 || iterations > 1000000 || !saltText || !hashText) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const actual = new Uint8Array(await crypto.subtle.deriveBits({
+    name: 'PBKDF2',
+    hash: 'SHA-256',
+    salt: base64ToBytes(saltText),
+    iterations,
+  }, key, 256));
+  const expected = base64ToBytes(hashText);
+  if (actual.length !== expected.length) return false;
+  let difference = 0;
+  actual.forEach((byte, index) => { difference |= byte ^ expected[index]; });
+  return difference === 0;
+}
+
+function accountProfile(account: Record<string, unknown>) {
+  return {
+    id: account.id,
+    username: account.username,
+    nim: account.nim,
+    nama: account.nama,
+    divisi: account.divisi,
+    jabatan: account.jabatan,
+    role: account.role,
+    is_admin: account.is_admin,
+    aktif: account.aktif,
+  };
+}
+
+async function findAccount(identifier: string) {
+  const normalized = identifier.trim();
+  const byUsername = await adminClient.from('pengurus_accounts')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .ilike('username', normalized)
+    .maybeSingle();
+  if (byUsername.error) throw byUsername.error;
+  if (byUsername.data) return byUsername.data;
+  const byNim = await adminClient.from('pengurus_accounts')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .ilike('nim', normalized)
+    .maybeSingle();
+  if (byNim.error) throw byNim.error;
+  return byNim.data;
+}
+
+async function authenticateAccount(identifier: string, password: string) {
+  const account = await findAccount(identifier);
+  if (!account || !account.aktif || !password) return null;
+  if (!await verifyPassword(password, String(account.password || ''))) return null;
+
+  const email = `u-${await sha256(String(account.username).toLowerCase())}@login.himesbang.invalid`;
+  const appMetadata = {
+    account_id: account.id,
+    username: account.username,
+    nim: account.nim,
+    nama: account.nama,
+    divisi: account.divisi,
+    jabatan: account.jabatan,
+    himesbang_role: account.role,
+    is_himesbang_admin: Boolean(account.is_admin),
+  };
+  let authUserId = account.supabase_user_id;
+  if (authUserId) {
+    const { error } = await adminClient.auth.admin.updateUserById(authUserId, {
+      email,
+      password,
+      email_confirm: true,
+      app_metadata: appMetadata,
+    });
+    if (error) throw error;
+  } else {
+    const { data, error } = await adminClient.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      app_metadata: appMetadata,
+    });
+    if (error) throw error;
+    authUserId = data.user.id;
+    const { error: updateError } = await adminClient.from('pengurus_accounts')
+      .update({ supabase_user_id: authUserId })
+      .eq('id', account.id);
+    if (updateError) throw updateError;
+  }
+  if (!String(account.password).startsWith('pbkdf2-sha256$')) {
+    const { error } = await adminClient.from('pengurus_accounts')
+      .update({ password: await hashPassword(password) })
+      .eq('id', account.id);
+    if (error) throw error;
+  }
+
+  const { data: sessionData, error: loginError } = await publicClient.auth.signInWithPassword({
+    email,
+    password,
+  });
+  if (loginError || !sessionData.session) return null;
+  return {
+    session: {
+      access_token: sessionData.session.access_token,
+      refresh_token: sessionData.session.refresh_token,
+    },
+    profile: accountProfile({ ...account, supabase_user_id: authUserId }),
+  };
+}
+
+async function authenticatedAccount(request: Request) {
+  const token = request.headers.get('Authorization')?.replace(/^Bearer\s+/i, '');
+  if (!token) return null;
+  const { data, error } = await adminClient.auth.getUser(token);
+  if (error || !data.user) return null;
+  const { data: account, error: accountError } = await adminClient.from('pengurus_accounts')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .eq('supabase_user_id', data.user.id)
+    .maybeSingle();
+  if (accountError || !account?.aktif) return null;
+  return { user: data.user, account };
+}
+
+async function changePassword(request: Request, body: Record<string, unknown>) {
+  const current = await authenticatedAccount(request);
+  const oldPassword = String(body.currentPassword || '');
+  const newPassword = String(body.newPassword || '');
+  if (!current) return response({ error: 'Sesi tidak valid.' }, 401);
+  if (newPassword.length < 8 || oldPassword === newPassword) {
+    return response({ error: 'Password baru harus berbeda dan minimal 8 karakter.' }, 400);
+  }
+  if (!await verifyPassword(oldPassword, String(current.account.password || ''))) {
+    return response({ error: 'Password saat ini tidak sesuai.' }, 400);
+  }
+  const { error: authError } = await adminClient.auth.admin.updateUserById(current.user.id, {
+    password: newPassword,
+  });
+  if (authError) return response({ error: authError.message }, 400);
+  const { error } = await adminClient.from('pengurus_accounts')
+    .update({ password: await hashPassword(newPassword) })
+    .eq('id', current.account.id);
+  if (error) return response({ error: error.message }, 500);
+  return response({ status: 'saved' });
+}
+
+async function resetPassword(request: Request, body: Record<string, unknown>) {
+  const current = await authenticatedAccount(request);
+  if (!current || !(current.account.is_admin
+    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+    return response({ error: 'Hanya evaluator yang dapat mereset password.' }, 403);
+  }
+  const targetId = String(body.targetId || '');
+  const { data: target, error: targetError } = await adminClient.from('pengurus_accounts')
+    .select('id, username, nim, supabase_user_id')
+    .eq('id', targetId)
+    .maybeSingle();
+  if (targetError || !target) return response({ error: 'Akun pengurus tidak ditemukan.' }, 404);
+  const newPassword = String(target.nim || target.username);
+  const hashed = await hashPassword(newPassword);
+  if (target.supabase_user_id) {
+    const { error } = await adminClient.auth.admin.updateUserById(target.supabase_user_id, {
+      password: newPassword,
+    });
+    if (error) return response({ error: error.message }, 400);
+  }
+  const { error } = await adminClient.from('pengurus_accounts')
+    .update({ password: hashed })
+    .eq('id', target.id);
+  if (error) return response({ error: error.message }, 500);
+  return response({ status: 'saved', password: newPassword });
+}
+
+async function syncAccounts(request: Request, body: Record<string, unknown>) {
+  const current = await authenticatedAccount(request);
+  if (!current || !(current.account.is_admin
+    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+    return response({ error: 'Hanya evaluator yang dapat mengelola akun.' }, 403);
+  }
+  if (!Array.isArray(body.accounts)) return response({ error: 'Daftar akun tidak valid.' }, 400);
+  const accounts = body.accounts as Record<string, unknown>[];
+  const rows = [];
+  for (const account of accounts) {
+    const id = String(account.id || '');
+    const username = String(account.username || account.nim || '').trim();
+    const nama = String(account.nama || '').trim();
+    if (!id || !username || !nama) return response({ error: 'ID, username, dan nama akun wajib diisi.' }, 400);
+    const row: Record<string, unknown> = {
+      id,
+      username,
+      nim: String(account.nim || username),
+      nama,
+      divisi: String(account.divisi || 'Pengurus'),
+      jabatan: String(account.jabatan || account.role || 'Staf'),
+      role: String(account.role || 'pengurus'),
+      is_admin: Boolean(account.is_admin),
+      aktif: account.aktif !== false,
+    };
+    if (typeof account.password === 'string' && account.password.length > 0) {
+      row.password = await hashPassword(account.password);
+    } else {
+      const { data: existing, error } = await adminClient.from('pengurus_accounts')
+        .select('id')
+        .eq('id', id)
+        .maybeSingle();
+      if (error) return response({ error: error.message }, 500);
+      if (!existing) return response({ error: `Password awal wajib diisi untuk akun ${username}.` }, 400);
+    }
+    rows.push(row);
+  }
+  const { error } = await adminClient.from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
+  if (error) return response({ error: error.message }, 500);
+  return response({ status: 'saved', count: rows.length });
+}
+
+async function listAccounts(request: Request) {
+  const current = await authenticatedAccount(request);
+  if (!current || !(current.account.is_admin
+    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+    return response({ error: 'Hanya evaluator yang dapat melihat daftar akun.' }, 403);
+  }
+  const { data, error } = await adminClient.from('pengurus_accounts')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, created_at')
+    .order('nama');
+  if (error) return response({ error: error.message }, 500);
+  return response({ accounts: data || [] });
+}
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (request.method !== 'POST') return response({ error: 'Method not allowed.' }, 405);
+  try {
+    const body = await request.json() as Record<string, unknown>;
+    const action = String(body.action || '');
+    if (action === 'login') {
+      const result = await authenticateAccount(
+        String(body.identifier || ''),
+        String(body.password || ''),
+      );
+      return result
+        ? response(result)
+        : response({ error: 'Username atau password salah, atau akun tidak aktif.' }, 401);
+    }
+    if (action === 'change-password') return await changePassword(request, body);
+    if (action === 'reset-password') return await resetPassword(request, body);
+    if (action === 'sync-accounts') return await syncAccounts(request, body);
+    if (action === 'list-accounts') return await listAccounts(request);
+    return response({ error: 'Action tidak dikenali.' }, 400);
+  } catch (error) {
+    console.error('himesbang-auth request failed:', error);
+    return response({ error: 'Permintaan autentikasi gagal diproses.' }, 500);
+  }
+});

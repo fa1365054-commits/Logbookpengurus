@@ -1,14 +1,21 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ACCOUNTS_STORAGE_KEY, APP_DATA_STORAGE_KEY, DEFAULT_SEKRE_CONFIG, HARI_PIKET_OPERASIONAL,
-  JADWAL_PIKET_STORAGE_KEY, ORG_CONFIG, RADIUS_STORAGE_KEY, ambilSesiLoginAktif,
+  JADWAL_PIKET_STORAGE_KEY, ORG_CONFIG, RADIUS_STORAGE_KEY, TUKAR_JADWAL_STORAGE_KEY,
+  ambilSesiLoginAktif,
   bisaAksesAdmin, bisaKelolaPengaturanPiket, buatAkunMassalDariDaftar,
   getDaftarAkunPengurus, getDaftarJadwalTerlewat, getKoordinatSekretariat,
+  getDaftarPengajuanTukar,
   getTanggalOperasionalTerdekat, hapusSesiLogin, initialData, isHariOperasionalPiket,
   simpanSesiLogin, validasiLoginPengurus,
 } from '../data/initialData';
 import { haversineDistance } from '../utils/geoValidator';
 import { enqueueOfflineSubmission, listenForNetworkRestore, syncOfflineQueue } from '../utils/offlineQueue';
+import { loginPengurusCloud, callHimesbangAuth, isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  fetchCloudSnapshot, mapProfile, seedCloudConfiguration, syncChangedCloudData,
+  upsertCloudLog, uploadEvidenceIfOnline,
+} from '../lib/cloudData';
 
 const STORAGE_KEY = APP_DATA_STORAGE_KEY;
 const LEGACY_KEY = 'logbook-v1';
@@ -23,6 +30,10 @@ const AuthContext = createContext(null);
 const LogbookContext = createContext(null);
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const withoutOfflineQueueId = (record) => {
+  const { offlineQueueId, ...cleanRecord } = record;
+  return cleanRecord;
+};
 const normalizeName = (value) => String(value || '').trim().toLocaleLowerCase('id-ID');
 const localDateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const getWeekday = (date = new Date()) => WEEKDAYS[date.getDay()];
@@ -111,6 +122,7 @@ function loadData() {
       },
       piketReports: parsed.piketReports || [],
       piketPermissions: parsed.piketPermissions || [],
+      piketSwapRequests: parsed.piketSwapRequests || getDaftarPengajuanTukar(),
       piketActive: parsed.piketActive || {},
     };
   }
@@ -148,11 +160,17 @@ export function AuthProvider({ children }) {
     }
   });
   const [storageError, setStorageError] = useState('');
+  const [cloudStatus, setCloudStatus] = useState(isSupabaseConfigured ? 'offline' : 'unconfigured');
+  const cloudAuthenticatedRef = useRef(false);
   dataRef.current = data;
 
   const userRecord = data.members.find((member) => member.id === memberId && member.aktif) || null;
   const user = publicProfile(data, userRecord);
   const isAdminEvaluator = Boolean(user && hasEvaluatorAccess(data, userRecord));
+  const memberIdRef = useRef(memberId);
+  const isAdminRef = useRef(isAdminEvaluator);
+  memberIdRef.current = memberId;
+  isAdminRef.current = isAdminEvaluator;
 
   useEffect(() => {
     if (memberId && !data.members.some((member) => member.id === memberId && member.aktif)) {
@@ -162,12 +180,162 @@ export function AuthProvider({ children }) {
     }
   }, [data.members, memberId]);
 
-  const persist = (nextData) => {
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let active = true;
+    const restoreSession = async () => {
+      const { data: sessionData, error } = await supabase.auth.getSession();
+      if (!active) return;
+      if (error) {
+        setCloudStatus('error');
+        setStorageError(`Sesi Supabase gagal dibaca: ${error.message}`);
+        return;
+      }
+      const session = sessionData.session;
+      const accountId = session?.user?.app_metadata?.account_id;
+      if (!session || !accountId) {
+        setCloudStatus(navigator.onLine ? 'offline' : 'offline');
+        return;
+      }
+      try {
+        const metadata = session.user.app_metadata || {};
+        const profile = {
+          id: accountId,
+          username: metadata.username || '',
+          nim: metadata.nim || metadata.username || '',
+          nama: metadata.nama || '',
+          divisi: metadata.divisi || '',
+          jabatan: metadata.jabatan || '',
+          role: metadata.himesbang_role || '',
+          is_admin: Boolean(metadata.is_himesbang_admin),
+        };
+        const admin = profile.is_admin
+          || ['admin', 'sekum', 'personalia'].includes(String(profile.role).toLowerCase());
+        await seedCloudConfiguration(dataRef.current, admin);
+        const snapshot = await fetchCloudSnapshot(dataRef.current, accountId, admin);
+        const member = mapProfile(profile, snapshot);
+        snapshot.members = [
+          ...snapshot.members.filter((item) => item.id !== member.id),
+          { ...snapshot.members.find((item) => item.id === member.id), ...member },
+        ];
+        if (!active) return;
+        if (!replaceWithCloudSnapshot(snapshot)) {
+          setCloudStatus('error');
+          return;
+        }
+        cloudAuthenticatedRef.current = true;
+        setMemberId(accountId);
+        setCloudStatus('connected');
+      } catch (reason) {
+        if (!active) return;
+        setCloudStatus('error');
+        setStorageError(`Sesi cloud aktif, tetapi data Supabase belum dapat dibaca: ${reason.message || 'periksa migration dan RLS.'}`);
+      }
+    };
+    void restoreSession();
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session) {
+        cloudAuthenticatedRef.current = false;
+        setCloudStatus(navigator.onLine ? 'offline' : 'offline');
+      }
+    });
+    const onOffline = () => setCloudStatus('offline');
+    const onOnline = () => {
+      if (cloudAuthenticatedRef.current) setCloudStatus('syncing');
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !memberId || !cloudAuthenticatedRef.current) return undefined;
+    let refreshTimer;
+    let active = true;
+    const refresh = () => {
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(async () => {
+        try {
+          const snapshot = await fetchCloudSnapshot(dataRef.current, memberId, isAdminEvaluator);
+          if (!active) return;
+          const pendingLogs = dataRef.current.logs.filter((log) => log.offlineQueueId);
+          const pendingPiket = dataRef.current.piketReports.filter((report) => report.offlineQueueId);
+          const remoteLogIds = new Set(snapshot.logs.map((log) => log.id));
+          const remotePiketIds = new Set(snapshot.piketReports.map((report) => report.id));
+          snapshot.logs = [...snapshot.logs, ...pendingLogs.filter((log) => !remoteLogIds.has(log.id))];
+          snapshot.piketReports = [
+            ...snapshot.piketReports,
+            ...pendingPiket.filter((report) => !remotePiketIds.has(report.id)),
+          ];
+          replaceWithCloudSnapshot(snapshot);
+          setCloudStatus('connected');
+        } catch (error) {
+          if (!active) return;
+          setCloudStatus('error');
+          setStorageError(`Pembaruan real-time gagal: ${error.message || 'periksa koneksi Supabase.'}`);
+        }
+      }, 180);
+    };
+    const channel = supabase.channel(`himesbang-${memberId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pengurus_accounts' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'logbook_piket' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'konfigurasi_piket' }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pengajuan_tukar_jadwal' }, refresh)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setCloudStatus('connected');
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setCloudStatus('error');
+          setStorageError('Channel real-time Supabase gagal. Pastikan tabel sudah ditambahkan ke publication.');
+        }
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [memberId, isAdminEvaluator]);
+
+  const persist = (nextData, { skipCloudSync = false } = {}) => {
+    const previousData = dataRef.current;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextData));
       dataRef.current = nextData;
       setData(nextData);
       setStorageError('');
+      if (!skipCloudSync && cloudAuthenticatedRef.current && navigator.onLine) {
+        setCloudStatus('syncing');
+        syncChangedCloudData(previousData, nextData, memberIdRef.current, isAdminRef.current)
+          .then(() => {
+            const latestData = dataRef.current;
+            const safeMembers = latestData.members.map(({ password, ...member }) => member);
+            if (latestData.members.some((member) => typeof member.password === 'string' && member.password)) {
+              const sanitized = { ...latestData, members: safeMembers };
+              try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+                const cachedAccounts = JSON.parse(localStorage.getItem(ACCOUNTS_STORAGE_KEY) || '[]');
+                const safeAccounts = (Array.isArray(cachedAccounts) ? cachedAccounts : [])
+                  .map(({ password, ...account }) => account);
+                localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(safeAccounts));
+                dataRef.current = sanitized;
+                setData(sanitized);
+              } catch (error) {
+                setStorageError(`Cloud tersinkron, tetapi kredensial lokal gagal dibersihkan: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+              }
+            }
+            setCloudStatus('connected');
+          })
+          .catch((error) => {
+            setCloudStatus('error');
+            setStorageError(`Data tersimpan lokal, tetapi sinkronisasi cloud gagal: ${error.message || 'periksa koneksi Supabase.'}`);
+          });
+      } else if (isSupabaseConfigured && !navigator.onLine) {
+        setCloudStatus('offline');
+      }
       return true;
     } catch {
       setStorageError('Perubahan tidak tersimpan. Periksa ruang penyimpanan browser.');
@@ -185,7 +353,72 @@ export function AuthProvider({ children }) {
     return true;
   };
 
-  const login = (username, password, tetapMasuk = true) => {
+  const replaceWithCloudSnapshot = (snapshot) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(snapshot.members.map((member) => ({
+        id: member.id,
+        username: member.username || '',
+        nim: member.nim || member.username || '',
+        nama: member.nama,
+        divisi: snapshot.bidang.find((item) => item.id === member.bidangId)?.nama || member.divisi || '',
+        bidangId: member.bidangId,
+        jabatanId: member.jabatanId,
+        role: member.role || '',
+        isAdmin: Boolean(member.isAdmin),
+        aktif: member.aktif !== false,
+      }))));
+      dataRef.current = snapshot;
+      setData(snapshot);
+      setStorageError('');
+      return true;
+    } catch (error) {
+      setStorageError(`Data cloud terbaca, tetapi cache lokal gagal diperbarui: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+      return false;
+    }
+  };
+
+  const login = async (username, password, tetapMasuk = true) => {
+    if (isSupabaseConfigured && navigator.onLine) {
+      setCloudStatus('connecting');
+      try {
+        const profile = await loginPengurusCloud(username, password);
+        const admin = Boolean(profile.is_admin)
+          || ['admin', 'sekum', 'personalia'].includes(String(profile.role || '').toLowerCase());
+        await seedCloudConfiguration(dataRef.current, admin);
+        const cloudSnapshot = await fetchCloudSnapshot(dataRef.current, profile.id, admin);
+        const profileMember = mapProfile(profile, cloudSnapshot);
+        cloudSnapshot.members = [
+          ...cloudSnapshot.members.filter((member) => member.id !== profileMember.id),
+          { ...cloudSnapshot.members.find((member) => member.id === profileMember.id), ...profileMember },
+        ];
+        if (!replaceWithCloudSnapshot(cloudSnapshot)) {
+          await supabase.auth.signOut();
+          setCloudStatus('error');
+          return false;
+        }
+        try {
+          simpanSesiLogin(profileMember, tetapMasuk);
+          sessionStorage.removeItem(SESSION_KEY);
+        } catch (error) {
+          setStorageError(error.message || 'Sesi login tidak dapat disimpan di browser.');
+          await supabase.auth.signOut();
+          setCloudStatus('error');
+          return false;
+        }
+        cloudAuthenticatedRef.current = true;
+        setMemberId(profileMember.id);
+        setCloudStatus('connected');
+        setStorageError('');
+        return true;
+      } catch (error) {
+        await supabase.auth.signOut();
+        setCloudStatus('error');
+        setStorageError(error.message || 'Login cloud gagal. Periksa akun dan koneksi Supabase.');
+        return false;
+      }
+    }
+
     const verifiedAccount = validasiLoginPengurus(username, password);
     const account = dataRef.current.members.find((member) =>
       normalizeName(member.username) === normalizeName(username) && member.password === password && member.aktif);
@@ -198,14 +431,19 @@ export function AuthProvider({ children }) {
       return false;
     }
     setMemberId(account.id);
+    cloudAuthenticatedRef.current = false;
+    setCloudStatus(isSupabaseConfigured ? 'offline' : 'unconfigured');
     setStorageError('');
     return true;
   };
 
   const logout = () => {
+    if (supabase) void supabase.auth.signOut();
+    cloudAuthenticatedRef.current = false;
     hapusSesiLogin();
     sessionStorage.removeItem(SESSION_KEY);
     setMemberId(null);
+    setCloudStatus(isSupabaseConfigured ? 'offline' : 'unconfigured');
   };
 
   const buildLogRecord = (currentData, account, submission, submittedAt, offlineQueueId = '', allowQueuedSession = false) => {
@@ -255,7 +493,15 @@ export function AuthProvider({ children }) {
       return { status: 'error', message: 'Logbook harus berisi kegiatan dan bukti foto dengan GPS tervalidasi.' };
     }
     const submittedAt = Number(submission.submittedAt) || Date.now();
-    const log = buildLogRecord(currentData, account, submission, submittedAt);
+    let preparedSubmission = submission;
+    if (cloudAuthenticatedRef.current && navigator.onLine) {
+      try {
+        preparedSubmission = await uploadEvidenceIfOnline(submission, 'logbook', account.id);
+      } catch (error) {
+        return { status: 'error', message: `Foto gagal diunggah ke Supabase Storage: ${error.message || 'coba lagi.'}` };
+      }
+    }
+    const log = buildLogRecord(currentData, account, preparedSubmission, submittedAt);
     if (!log) return { status: 'error', message: 'Sesi kegiatan sudah ditutup atau melewati batas waktu.' };
     if (!navigator.onLine) return enqueueSubmission('logbook', account, log);
     if (persist({ ...currentData, logs: [log, ...currentData.logs] })) return { status: 'saved', record: log };
@@ -404,6 +650,14 @@ export function AuthProvider({ children }) {
     }
     const location = validatePiketProof(proof);
     if (!location.valid) return { status: 'error', message: location.message };
+    let fotoMasukUrl = proof.foto;
+    if (cloudAuthenticatedRef.current && navigator.onLine) {
+      try {
+        ({ fotoMasukUrl } = await uploadEvidenceIfOnline({ fotoMasukUrl }, 'piket', account.id));
+      } catch (error) {
+        return { status: 'error', message: `Foto masuk gagal diunggah ke Supabase Storage: ${error.message || 'coba lagi.'}` };
+      }
+    }
     const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
     const department = currentData.bidang.find((item) => item.id === account.bidangId);
     const reportId = `piket-${account.id}-${Date.now()}`;
@@ -430,7 +684,7 @@ export function AuthProvider({ children }) {
       waktuMasuk: Number(proof.capturedAt) || Date.now(),
       koordinatMasuk: { latitude: Number(proof.latitude), longitude: Number(proof.longitude) },
       jarakMasukMeter: Math.round(location.distanceMeters),
-      fotoMasukUrl: proof.foto,
+      fotoMasukUrl,
       simulasiLokasi: simulatedTesting,
       poin: 0,
       offlineQueueId,
@@ -470,6 +724,14 @@ export function AuthProvider({ children }) {
     }
     const location = validatePiketProof(proof);
     if (!location.valid) return { status: 'error', message: location.message };
+    let fotoPulangUrl = proof.foto;
+    if (cloudAuthenticatedRef.current && navigator.onLine) {
+      try {
+        ({ fotoPulangUrl } = await uploadEvidenceIfOnline({ fotoPulangUrl }, 'piket', account.id));
+      } catch (error) {
+        return { status: 'error', message: `Foto pulang gagal diunggah ke Supabase Storage: ${error.message || 'coba lagi.'}` };
+      }
+    }
     const offlineQueueId = navigator.onLine ? '' : makeOfflineId();
     const updatedReport = {
       ...report,
@@ -477,7 +739,7 @@ export function AuthProvider({ children }) {
       waktuPulang: capturedAt,
       koordinatPulang: { latitude: Number(proof.latitude), longitude: Number(proof.longitude) },
       jarakPulangMeter: Math.round(location.distanceMeters),
-      fotoPulangUrl: proof.foto,
+      fotoPulangUrl,
       simulasiLokasi: Boolean(report.simulasiLokasi || proof.simulasiLokasi),
       durasiMenit: Math.floor((capturedAt - new Date(report.waktuMasuk).getTime()) / 60000),
       poin: Number(currentData.sekreConfig.poinPerPiket) || 0,
@@ -615,14 +877,27 @@ export function AuthProvider({ children }) {
     if (!account) return false;
     const record = queuedItem.payload;
     if (queuedItem.kind === 'logbook') {
-      if (currentData.logs.some((item) => item.offlineQueueId === queuedItem.id)) return true;
-      const session = currentData.sesiKegiatan.find((item) => item.id === record.sessionId);
-      if (!session || Number(record.submittedAt) > new Date(session.deadline).getTime()) return false;
-      if (session.closedAt && Number(record.submittedAt) >= new Date(session.closedAt).getTime()) return false;
-      const normalizedLog = buildLogRecord(currentData, account, record, record.submittedAt, queuedItem.id, true);
-      if (!normalizedLog) return false;
-      normalizedLog.poin = Number(record.poin) || 0;
-      return persist({ ...currentData, logs: [normalizedLog, ...currentData.logs] });
+      const existing = currentData.logs.find((item) => item.id === record.id
+        || item.offlineQueueId === queuedItem.id);
+      let normalizedLog = existing;
+      if (!normalizedLog) {
+        const session = currentData.sesiKegiatan.find((item) => item.id === record.sessionId);
+        if (!session || Number(record.submittedAt) > new Date(session.deadline).getTime()) return false;
+        if (session.closedAt && Number(record.submittedAt) >= new Date(session.closedAt).getTime()) return false;
+        normalizedLog = buildLogRecord(currentData, account, record, record.submittedAt, queuedItem.id, true);
+        if (!normalizedLog) return false;
+        normalizedLog.poin = Number(record.poin) || 0;
+      }
+      if (cloudAuthenticatedRef.current && navigator.onLine) {
+        normalizedLog = await uploadEvidenceIfOnline(normalizedLog, 'logbook', account.id);
+        await upsertCloudLog(normalizedLog, 'logbook');
+        setCloudStatus('connected');
+      }
+      const syncedLog = withoutOfflineQueueId(normalizedLog);
+      const logs = existing
+        ? currentData.logs.map((item) => item.id === existing.id ? syncedLog : item)
+        : [syncedLog, ...currentData.logs];
+      return persist({ ...currentData, logs }, { skipCloudSync: true });
     }
     if (queuedItem.kind === 'permission') {
       if (currentData.permohonanIzin.some((item) => item.offlineQueueId === queuedItem.id)) return true;
@@ -645,14 +920,19 @@ export function AuthProvider({ children }) {
       return persist({ ...currentData, permohonanIzin: [normalizedRequest, ...currentData.permohonanIzin] });
     }
     if (queuedItem.kind === 'piket') {
-      const { action, report } = record;
-      const existing = currentData.piketReports.find((item) => item.id === report.id);
-      if (action === 'masuk' && existing) return true;
-      if (action === 'pulang' && existing?.status === 'Disetujui') return true;
+      const { report: queuedReport } = record;
+      const existing = currentData.piketReports.find((item) => item.id === queuedReport.id);
+      let reportToSync = existing || queuedReport;
+      if (cloudAuthenticatedRef.current && navigator.onLine) {
+        reportToSync = await uploadEvidenceIfOnline(reportToSync, 'piket', account.id);
+        await upsertCloudLog(reportToSync, 'piket');
+        setCloudStatus('connected');
+      }
+      const syncedReport = withoutOfflineQueueId(reportToSync);
       const piketReports = existing
-        ? currentData.piketReports.map((item) => item.id === report.id ? report : item)
-        : [report, ...currentData.piketReports];
-      return persist({ ...currentData, piketReports });
+        ? currentData.piketReports.map((item) => item.id === existing.id ? syncedReport : item)
+        : [syncedReport, ...currentData.piketReports];
+      return persist({ ...currentData, piketReports }, { skipCloudSync: true });
     }
     if (queuedItem.kind === 'piket-permission') {
       if (currentData.piketPermissions.some((item) => item.id === record.id)) return true;
@@ -746,6 +1026,16 @@ export function AuthProvider({ children }) {
     return true;
   };
 
+  const replacePiketSwapRequests = (piketSwapRequests) => {
+    try {
+      localStorage.setItem(TUKAR_JADWAL_STORAGE_KEY, JSON.stringify(piketSwapRequests));
+    } catch (error) {
+      setStorageError(`Pengajuan tukar jadwal gagal disimpan lokal: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+      return false;
+    }
+    return persist({ ...dataRef.current, piketSwapRequests });
+  };
+
   const issueCertificate = (candidate, period, signatories, awardCategory) => {
     if (!isAdminEvaluator) return { error: 'Hanya evaluator yang dapat menerbitkan sertifikat.' };
     const currentData = dataRef.current;
@@ -787,8 +1077,9 @@ export function AuthProvider({ children }) {
         const previous = currentMembers.get(item.id);
         return { ...item, password: item.password || previous?.password || '' };
       });
-      if (updatedItems.some((member) => !member.password || !member.username)) {
-        setStorageError('Setiap pengurus harus memiliki username dan password.');
+      if (updatedItems.some((member) => !member.username
+        || (!member.password && (!cloudAuthenticatedRef.current || !currentMembers.has(member.id))))) {
+        setStorageError('Setiap akun baru harus memiliki username dan password.');
         return false;
       }
       const usernames = updatedItems.map((member) => normalizeName(member.username));
@@ -888,7 +1179,7 @@ export function AuthProvider({ children }) {
           username: account.username,
           nim: account.nim || account.username,
           nama: account.nama,
-          password: account.password || previous?.password || account.nim || account.username,
+          password: account.password || previous?.password || (previous ? '' : account.nim || account.username),
           bidangId: department.id,
           jabatanId: position?.id || 'staf',
           aktif: previous?.aktif ?? account.aktif ?? true,
@@ -916,12 +1207,20 @@ export function AuthProvider({ children }) {
     return { ...generated, jumlahDiperbarui: generated.jumlahDiperbarui };
   };
 
-  const resetAccountPassword = (targetMemberId) => {
+  const resetAccountPassword = async (targetMemberId) => {
     if (!bisaAksesAdmin(user)) return { status: 'error', message: 'Hanya Personalia dan Sekum yang dapat mereset password.' };
     const currentData = dataRef.current;
     const target = currentData.members.find((member) => member.id === targetMemberId);
     if (!target) return { status: 'error', message: 'Akun pengurus tidak ditemukan.' };
     const password = target.nim || target.username;
+    if (cloudAuthenticatedRef.current) {
+      try {
+        await callHimesbangAuth('reset-password', { targetId: targetMemberId });
+        return { status: 'saved', password };
+      } catch (error) {
+        return { status: 'error', message: error.message || 'Password gagal direset melalui Supabase.' };
+      }
+    }
     const nextData = {
       ...currentData,
       members: currentData.members.map((member) =>
@@ -933,9 +1232,17 @@ export function AuthProvider({ children }) {
     return { status: 'saved', password };
   };
 
-  const updateOwnPassword = (currentPassword, nextPassword) => {
+  const updateOwnPassword = async (currentPassword, nextPassword) => {
     const account = dataRef.current.members.find((member) => member.id === memberId && member.aktif);
     if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (cloudAuthenticatedRef.current) {
+      try {
+        await callHimesbangAuth('change-password', { currentPassword, newPassword: nextPassword });
+        return { status: 'saved' };
+      } catch (error) {
+        return { status: 'error', message: error.message || 'Password gagal diperbarui melalui Supabase.' };
+      }
+    }
     if (account.password !== currentPassword) {
       return { status: 'error', message: 'Password saat ini tidak sesuai.' };
     }
@@ -965,10 +1272,11 @@ export function AuthProvider({ children }) {
     user,
     isAuthenticated: Boolean(user),
     isAdminEvaluator,
+    cloudStatus,
     login,
     logout,
     storageError,
-  }), [user, isAdminEvaluator, storageError]);
+  }), [user, isAdminEvaluator, cloudStatus, storageError]);
 
   const logbookValue = useMemo(() => {
     if (!userRecord) return null;
@@ -993,6 +1301,7 @@ export function AuthProvider({ children }) {
     return {
       user,
       isAdminEvaluator: currentIsAdmin,
+      cloudStatus,
       logs: scopedLogs,
       permohonanIzin: scopedPermissions,
       sesiKegiatan: visibleSessions,
@@ -1017,6 +1326,8 @@ export function AuthProvider({ children }) {
       jadwalPiket: data.jadwalPiket,
       piketAllMembers: safePiketMembers,
       replacePiketSchedule,
+      piketSwapRequests: data.piketSwapRequests || [],
+      replacePiketSwapRequests,
       sekreConfig: currentIsAdmin ? data.sekreConfig : {},
       piketConfig: currentIsAdmin ? {
         ...data.sekreConfig,
@@ -1050,7 +1361,7 @@ export function AuthProvider({ children }) {
       syncOfflineNow,
       storageError,
     };
-  }, [data, user, userRecord, isAdminEvaluator, storageError]);
+  }, [data, user, userRecord, isAdminEvaluator, cloudStatus, storageError]);
 
   return (
     <AuthContext.Provider value={authValue}>

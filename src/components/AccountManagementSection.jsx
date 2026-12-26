@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Copy, KeyRound, RotateCcw, Search, UserPlus } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
 import { bisaAksesAdmin, getDaftarAkunPengurus } from '../data/initialData';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 export default function AccountManagementSection() {
-  const { user, members, generateMemberAccounts, resetAccountPassword } = useLogbook();
+  const { user, members, cloudStatus, generateMemberAccounts, resetAccountPassword } = useLogbook();
   const [accounts, setAccounts] = useState(getDaftarAkunPengurus);
   const [search, setSearch] = useState('');
   const [rawList, setRawList] = useState('');
@@ -36,17 +37,21 @@ export default function AccountManagementSection() {
     setAccounts(getDaftarAkunPengurus());
   };
 
-  const resetPassword = (account) => {
+  const resetPassword = async (account) => {
     if (!window.confirm(`Reset password ${account.nama} ke NIM ${account.nim || account.username}?`)) return;
     setNotice('');
     setError('');
-    const result = resetAccountPassword(account.id);
-    if (result.status === 'error') {
-      setError(result.message);
-      return;
+    try {
+      const result = await resetAccountPassword(account.id);
+      if (result.status === 'error') {
+        setError(result.message);
+        return;
+      }
+      setNotice(`Password ${account.nama} berhasil direset ke NIM.`);
+      setAccounts(getDaftarAkunPengurus());
+    } catch (reason) {
+      setError(reason.message || 'Password gagal direset.');
     }
-    setNotice(`Password ${account.nama} berhasil direset ke NIM.`);
-    setAccounts(getDaftarAkunPengurus());
   };
 
   const copyCredentials = async () => {
@@ -84,8 +89,9 @@ export default function AccountManagementSection() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="relative block sm:w-72"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama atau NIM" className="field pl-9" /></label>
-        <button type="button" className="btn min-h-10 border border-[#0F294A] bg-white text-[#0F294A] hover:bg-blue-50" onClick={copyCredentials}><Copy size={15} />Salin Daftar Kredensial</button>
+        {!isSupabaseConfigured && <button type="button" className="btn min-h-10 border border-[#0F294A] bg-white text-[#0F294A] hover:bg-blue-50" onClick={copyCredentials}><Copy size={15} />Salin Daftar Kredensial</button>}
       </div>
+      {isSupabaseConfigured && <p className="text-xs text-slate-500">{cloudStatus === 'connected' ? 'Password cloud diverifikasi server-side dan tidak dibaca atau disimpan dalam cache pengurus.' : 'Mode cloud disiapkan; kredensial tidak disalin dari browser.'}</p>}
 
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">{error}</p>}
@@ -110,7 +116,7 @@ export default function AccountManagementSection() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs leading-relaxed text-amber-800">Password disimpan lokal di browser untuk prototipe ini. Bagikan kredensial melalui kanal organisasi yang aman; penggunaan produksi memerlukan autentikasi backend.</p>
+      {!isSupabaseConfigured && <p className="text-xs leading-relaxed text-amber-800">Password demo disimpan lokal di browser. Bagikan kredensial melalui kanal organisasi yang aman.</p>}
     </section>
   );
 }

@@ -879,6 +879,7 @@ export const initialData = {
   sekreConfig: DEFAULT_SEKRE_CONFIG,
   piketReports: [],
   piketPermissions: [],
+  piketSwapRequests: [],
   piketActive: {},
 };
 
@@ -980,7 +981,7 @@ export function buatAkunMassalDariDaftar(teksInputMassal) {
       role,
       isAdmin: isAdminAccountRole(role),
       aktif: existing?.aktif !== false,
-      password: existing?.password || nim,
+      password: existing?.password || (existing ? '' : nim),
     };
     if (existing) jumlahDiperbarui += 1;
     else jumlahDitambah += 1;
