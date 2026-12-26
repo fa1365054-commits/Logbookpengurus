@@ -6,6 +6,19 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
+const officialAdminProfiles: Record<string, { nama: string; divisi: string; jabatan: string }> = {
+  sekum: {
+    nama: 'Sekretaris Umum HIMESBANG',
+    divisi: 'BPH',
+    jabatan: 'Sekretaris Umum',
+  },
+  personalia: {
+    nama: 'Divisi Personalia HIMESBANG',
+    divisi: 'Personalia',
+    jabatan: 'Koordinator Personalia',
+  },
+};
+
 const supabaseUrl = Deno.env.get('SUPABASE_URL');
 const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
@@ -98,17 +111,24 @@ async function verifyPassword(password: string, stored: string) {
 }
 
 function accountProfile(account: Record<string, unknown>) {
+  const username = String(account.username || '').trim().toLowerCase();
+  const officialProfile = officialAdminProfiles[username];
+  const isOfficialAdmin = Boolean(officialProfile);
   return {
     id: account.id,
     username: account.username,
     nim: account.nim,
-    nama: account.nama,
-    divisi: account.divisi,
-    jabatan: account.jabatan,
-    role: account.role,
-    is_admin: account.is_admin,
+    nama: officialProfile?.nama || account.nama,
+    divisi: officialProfile?.divisi || account.divisi,
+    jabatan: officialProfile?.jabatan || account.jabatan,
+    role: isOfficialAdmin ? username : 'pengurus',
+    is_admin: isOfficialAdmin,
     aktif: account.aktif,
   };
+}
+
+function isOfficialAdminAccount(account: Record<string, unknown>) {
+  return Boolean(officialAdminProfiles[String(account.username || '').trim().toLowerCase()]);
 }
 
 async function findAccount(identifier: string) {
@@ -130,23 +150,22 @@ async function findAccount(identifier: string) {
 async function authenticateAccount(identifier: string, password: string) {
   const account = await findAccount(identifier);
   if (!account || !account.aktif || !password) return null;
-  const isOfficialAdmin = Boolean(account.is_admin)
-    && ((account.username === 'sekum' && account.role === 'sekum')
-      || (account.username === 'personalia' && account.role === 'personalia'));
+  const isOfficialAdmin = isOfficialAdminAccount(account);
   const passwordMatches = await verifyPassword(password, String(account.password || ''))
     || (isOfficialAdmin && String(account.password || '') === password);
   if (!passwordMatches) return null;
 
   const email = `u-${await sha256(String(account.username).toLowerCase())}@login.himesbang.invalid`;
+  const profile = accountProfile(account);
   const appMetadata = {
-    account_id: account.id,
-    username: account.username,
-    nim: account.nim,
-    nama: account.nama,
-    divisi: account.divisi,
-    jabatan: account.jabatan,
-    himesbang_role: account.role,
-    is_himesbang_admin: Boolean(account.is_admin),
+    account_id: profile.id,
+    username: profile.username,
+    nim: profile.nim,
+    nama: profile.nama,
+    divisi: profile.divisi,
+    jabatan: profile.jabatan,
+    himesbang_role: profile.role,
+    is_himesbang_admin: profile.is_admin,
   };
   const syncAuthUser = async (userId: string) => {
     const { error } = await getAdminClient().auth.admin.updateUserById(userId, {
@@ -264,8 +283,7 @@ async function changePassword(request: Request, body: Record<string, unknown>) {
 
 async function resetPassword(request: Request, body: Record<string, unknown>) {
   const current = await authenticatedAccount(request);
-  if (!current || !(current.account.is_admin
-    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+  if (!current || !isOfficialAdminAccount(current.account)) {
     return response({ error: 'Hanya evaluator yang dapat mereset password.' }, 403);
   }
   const targetId = String(body.targetId || '');
@@ -291,50 +309,59 @@ async function resetPassword(request: Request, body: Record<string, unknown>) {
 
 async function syncAccounts(request: Request, body: Record<string, unknown>) {
   const current = await authenticatedAccount(request);
-  if (!current || !(current.account.is_admin
-    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+  if (!current || !isOfficialAdminAccount(current.account)) {
     return response({ error: 'Hanya evaluator yang dapat mengelola akun.' }, 403);
   }
   if (!Array.isArray(body.accounts)) return response({ error: 'Daftar akun tidak valid.' }, 400);
   const accounts = body.accounts as Record<string, unknown>[];
   const rows = [];
+  let protectedSkipped = 0;
   for (const account of accounts) {
     const id = String(account.id || '');
     const username = String(account.username || account.nim || '').trim();
     const nama = String(account.nama || '').trim();
     if (!id || !username || !nama) return response({ error: 'ID, username, dan nama akun wajib diisi.' }, 400);
+    const { data: existing, error: existingError } = await getAdminClient().from('pengurus_accounts')
+      .select('id, username')
+      .eq('id', id)
+      .maybeSingle();
+    if (existingError) return response({ error: existingError.message }, 500);
+    if (isOfficialAdminAccount(existing || {}) || isOfficialAdminAccount({ username })) {
+      protectedSkipped += 1;
+      continue;
+    }
+    const requestedRole = String(account.role || 'pengurus').trim().toLowerCase();
+    if (['admin', 'sekum', 'personalia'].includes(requestedRole)) {
+      return response({ error: `Role akses ${requestedRole} hanya tersedia untuk akun sistem resmi.` }, 400);
+    }
     const row: Record<string, unknown> = {
       id,
       username,
       nim: String(account.nim || username),
       nama,
       divisi: String(account.divisi || 'Pengurus'),
-      jabatan: String(account.jabatan || account.role || 'Staf'),
-      role: String(account.role || 'pengurus'),
-      is_admin: Boolean(account.is_admin),
+      jabatan: String(account.jabatan || 'Staf'),
+      role: 'pengurus',
+      is_admin: false,
       aktif: account.aktif !== false,
     };
     if (typeof account.password === 'string' && account.password.length > 0) {
       row.password = await hashPassword(account.password);
     } else {
-      const { data: existing, error } = await getAdminClient().from('pengurus_accounts')
-        .select('id')
-        .eq('id', id)
-        .maybeSingle();
-      if (error) return response({ error: error.message }, 500);
       if (!existing) return response({ error: `Password awal wajib diisi untuk akun ${username}.` }, 400);
     }
     rows.push(row);
   }
-  const { error } = await getAdminClient().from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
-  if (error) return response({ error: error.message }, 500);
-  return response({ status: 'saved', count: rows.length });
+  if (rows.length) {
+    const { error } = await getAdminClient().from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
+    if (error) return response({ error: error.message }, 500);
+  }
+  return response({ status: 'saved', count: rows.length, protectedSkipped });
 }
 
 async function listAccounts(request: Request) {
   const current = await authenticatedAccount(request);
-  if (!current || !(current.account.is_admin
-    || ['admin', 'sekum', 'personalia'].includes(String(current.account.role).toLowerCase()))) {
+  if (!current || !isOfficialAdminAccount(current.account)) {
     return response({ error: 'Hanya evaluator yang dapat melihat daftar akun.' }, 403);
   }
   const { data, error } = await getAdminClient().from('pengurus_accounts')

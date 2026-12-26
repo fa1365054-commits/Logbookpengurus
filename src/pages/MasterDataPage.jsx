@@ -1,14 +1,18 @@
 import { useState } from 'react';
-import { Database, FileUp, Pencil, Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
+import { Database, FileUp, KeyRound, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
+import { isOfficialAdminAccount } from '../data/initialData';
 
 const kindNames = { members: 'Pengurus', bidang: 'Bidang', jabatan: 'Jabatan' };
 const makeId = () => `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const makeMemberId = () => globalThis.crypto?.randomUUID?.() || makeId();
 const parseCsvRow = (row, separator) => row.split(new RegExp(`${separator}(?=(?:[^"]*"[^"]*")*[^"]*$)`))
   .map((cell) => cell.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"').trim());
 
 export default function MasterDataPage({ initialKind = 'members', embedded = false }) {
-  const { bidang, jabatan, members, logs, replaceMasterData, storageError } = useLogbook();
+  const {
+    bidang, jabatan, members, logs, replaceMasterData, resetAccountPassword, storageError,
+  } = useLogbook();
   const [kind, setKind] = useState(initialKind);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState('');
@@ -20,9 +24,10 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     password: '',
     bidangId: bidang[0]?.id || '',
     jabatanId: jabatan.find((position) => position.nama === 'Staf')?.id || jabatan[0]?.id || '',
+    role: 'pengurus',
     aktif: true,
   });
-  const blankSimple = () => ({ id: '', nama: '', isAdminEvaluator: false });
+  const blankSimple = () => ({ id: '', nama: '' });
   const currentDraft = draft || (kind === 'members' ? blankMember() : blankSimple());
 
   const chooseKind = (nextKind) => {
@@ -42,16 +47,45 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
       setMessage(`${kindNames[kind]} dengan nama tersebut sudah ada.`);
       return;
     }
+    if (kind === 'members') {
+      const current = members.find((member) => member.id === currentDraft.id);
+      if (isOfficialAdminAccount(current)) {
+        setMessage('Akun Sistem Terkunci. Gunakan menu Ubah Password untuk mengganti password.');
+        return;
+      }
+      const username = currentDraft.username.trim();
+      const usernameKey = username.toLocaleLowerCase('id-ID');
+      if (members.some((member) => member.id !== currentDraft.id
+        && member.username.toLocaleLowerCase('id-ID') === usernameKey)) {
+        setMessage('NIM / Username sudah digunakan akun lain.');
+        return;
+      }
+      if (isOfficialAdminAccount({ username })) {
+        setMessage('Username sekum dan personalia dicadangkan untuk akun sistem resmi.');
+        return;
+      }
+      if (['admin', 'sekum', 'personalia'].includes(String(currentDraft.role || '').toLocaleLowerCase('id-ID'))) {
+        setMessage('Role akses Sekum dan Personalia hanya dapat dimiliki akun sistem resmi.');
+        return;
+      }
+    }
     let item;
     if (kind === 'members') {
       if (!currentDraft.username.trim() || (!currentDraft.id && !currentDraft.password.trim())) {
         setMessage('Username dan password wajib untuk pengurus baru.');
         return;
       }
-      item = { ...currentDraft, nama, username: currentDraft.username.trim(), password: currentDraft.password.trim() };
+      item = {
+        ...currentDraft,
+        id: currentDraft.id || makeMemberId(),
+        nama,
+        username: currentDraft.username.trim(),
+        role: 'pengurus',
+        isAdmin: false,
+        password: currentDraft.password.trim(),
+      };
     } else if (kind === 'jabatan') {
-      const defaultEvaluator = ['personalia', 'sekum'].includes(nama.toLocaleLowerCase('id-ID'));
-      item = { ...currentDraft, id: currentDraft.id || makeId(), nama, isAdminEvaluator: currentDraft.id ? currentDraft.isAdminEvaluator : defaultEvaluator };
+      item = { id: currentDraft.id || makeId(), nama };
     } else {
       item = { ...currentDraft, id: currentDraft.id || makeId(), nama };
     }
@@ -65,12 +99,20 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
   };
 
   const edit = (item) => {
+    if (kind === 'members' && isOfficialAdminAccount(item)) {
+      setMessage('Akun Sistem Terkunci. Hanya perubahan password yang diizinkan.');
+      return;
+    }
     setDraft(kind === 'members' ? { ...item, password: '' } : { ...item });
     setMessage('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const remove = (item) => {
+    if (kind === 'members' && isOfficialAdminAccount(item)) {
+      setMessage('Akun Sistem Terkunci dan tidak dapat dihapus.');
+      return;
+    }
     if (kind === 'members' && logs.some((log) => log.memberId === item.id)) {
       setMessage('Akun memiliki riwayat. Ubah statusnya menjadi nonaktif agar riwayat tetap utuh.');
       return;
@@ -81,6 +123,14 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
       setDraft(null);
       setMessage(`${kindNames[kind]} berhasil dihapus.`);
     }
+  };
+
+  const changeSystemPassword = async (account) => {
+    if (!window.confirm(`Reset password ${account.nama} ke NIM/username ${account.nim || account.username}?`)) return;
+    const result = await resetAccountPassword(account.id);
+    setMessage(result.status === 'error'
+      ? result.message
+      : `Password ${account.nama} berhasil diubah ke NIM/username.`);
   };
 
   const importCsv = async (event) => {
@@ -111,12 +161,24 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
         const position = positionNames.get((row.jabatan || '').toLocaleLowerCase('id-ID'));
         const username = row.username || row.nim || '';
         const password = row.password || '';
+        const role = String(row.role || 'pengurus').toLocaleLowerCase('id-ID');
         const active = !['nonaktif', 'tidak aktif', 'inactive'].includes((row.status || '').toLocaleLowerCase('id-ID'));
         const duplicate = [...members, ...imported].some((member) => member.username.toLocaleLowerCase('id-ID') === username.toLocaleLowerCase('id-ID'));
-        if (!name || !username || !password || !department || !position || duplicate) {
+        if (!name || !username || !password || !department || !position || duplicate
+          || isOfficialAdminAccount({ username }) || ['admin', 'sekum', 'personalia'].includes(role)) {
           skipped.push(start + index + 1);
         } else {
-          imported.push({ id: makeId(), nama: name, username, password, bidangId: department.id, jabatanId: position.id, aktif: active });
+          imported.push({
+            id: makeMemberId(),
+            nama: name,
+            username,
+            password,
+            bidangId: department.id,
+            jabatanId: position.id,
+            role: 'pengurus',
+            isAdmin: false,
+            aktif: active,
+          });
         }
       });
       if (!imported.length) {
@@ -154,11 +216,16 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
             </label>
             <label className="block text-sm font-bold text-slate-700">Bidang<select className="field mt-1.5" value={currentDraft.bidangId} onChange={(event) => setDraft({ ...currentDraft, bidangId: event.target.value })}>{bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select></label>
             <label className="block text-sm font-bold text-slate-700">Jabatan<select className="field mt-1.5" value={currentDraft.jabatanId} onChange={(event) => setDraft({ ...currentDraft, jabatanId: event.target.value })}>{jabatan.map((position) => <option key={position.id} value={position.id}>{position.nama}</option>)}</select></label>
+            <label className="block text-sm font-bold text-slate-700">Role akses sistem
+              <select className="field mt-1.5" value={currentDraft.role || 'pengurus'} onChange={(event) => setDraft({ ...currentDraft, role: event.target.value })}>
+                <option value="pengurus">Pengurus — akses pengurus</option>
+                <option value="sekum" disabled>Sekum — khusus akun sistem terkunci</option>
+                <option value="personalia" disabled>Personalia — khusus akun sistem terkunci</option>
+              </select>
+            </label>
             <label className="flex items-center gap-2 text-sm font-semibold text-slate-700"><input type="checkbox" checked={Boolean(currentDraft.aktif)} onChange={(event) => setDraft({ ...currentDraft, aktif: event.target.checked })} />Status aktif</label>
             <p className="text-xs leading-5 text-slate-400">Akun nonaktif tidak dapat login dan tidak muncul sebagai pengurus aktif. Riwayat tetap tersimpan.</p>
           </>}
-
-          {kind === 'jabatan' && <label className="flex items-start gap-2 rounded-xl bg-sky-50 p-3 text-sm font-semibold text-slate-700"><input type="checkbox" className="mt-0.5" checked={Boolean(currentDraft.isAdminEvaluator)} onChange={(event) => setDraft({ ...currentDraft, isAdminEvaluator: event.target.checked })} /><span><span className="flex items-center gap-1"><ShieldCheck size={15} className="text-sky-700" />Akses Admin / Evaluator</span><span className="mt-1 block text-xs font-normal text-slate-500">Hak akses dashboard, verifikasi, rekap poin, dan master data.</span></span></label>}
 
           <div className="flex gap-2"><button className="btn primary grow"><Save size={16} />Simpan</button>{currentDraft.id && <button type="button" className="btn ghost" onClick={() => setDraft(null)}>Batal</button>}</div>
           {message && <p role="status" className="text-sm font-semibold text-sky-800">{message}</p>}
@@ -168,7 +235,7 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
         <section className="space-y-3">
           {kind === 'members' && <div className="card space-y-2">
             <h3 className="font-extrabold text-slate-900">Import pengurus dari CSV</h3>
-            <p className="text-xs leading-5 text-slate-500">Kolom: <code>nama;username;password;bidang;jabatan;status</code>. Nama bidang dan jabatan harus sesuai master. Status dapat berisi Aktif atau Nonaktif.</p>
+            <p className="text-xs leading-5 text-slate-500">Kolom: <code>nama;username;password;bidang;jabatan;status;role</code>. Role akses normal adalah pengurus; Sekum dan Personalia dicadangkan untuk akun sistem.</p>
             <label className="btn ghost w-full cursor-pointer sm:w-fit"><FileUp size={17} />Pilih file CSV<input type="file" accept=".csv,text/csv" className="sr-only" onChange={importCsv} /></label>
           </div>}
           <div className="card !p-0">
@@ -177,10 +244,15 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
               {items.map((item) => {
                 const department = kind === 'members' ? bidang.find((entry) => entry.id === item.bidangId)?.nama : '';
                 const position = kind === 'members' ? jabatan.find((entry) => entry.id === item.jabatanId)?.nama : '';
+                const lockedSystemAccount = kind === 'members' && isOfficialAdminAccount(item);
                 return <li key={item.id} className="flex items-center gap-2 px-4 py-3">
-                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{item.nama}</p><p className="truncate text-xs text-slate-500">{kind === 'members' ? `${item.username} · ${department} · ${position} · ${item.aktif ? 'Aktif' : 'Nonaktif'}` : kind === 'jabatan' ? item.isAdminEvaluator ? 'Hak akses evaluator aktif' : 'Jabatan pengurus' : `${members.filter((member) => member.bidangId === item.id).length} pengurus`}</p></div>
-                  <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
-                  <button className="btn border border-rose-200 bg-white !min-h-9 !px-2.5 !py-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
+                  <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{item.nama}{lockedSystemAccount && <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">Akun Sistem Terkunci</span>}</p><p className="truncate text-xs text-slate-500">{kind === 'members' ? `${item.username} · ${department} · ${position} · ${item.aktif ? 'Aktif' : 'Nonaktif'}` : kind === 'jabatan' ? 'Jabatan pengurus' : `${members.filter((member) => member.bidangId === item.id).length} pengurus`}</p></div>
+                  {lockedSystemAccount
+                    ? <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Ubah password ${item.nama}`} onClick={() => changeSystemPassword(item)}><KeyRound size={15} /><span className="hidden sm:inline">Ubah Password</span></button>
+                    : <>
+                      <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
+                      <button className="btn border border-rose-200 bg-white !min-h-9 !px-2.5 !py-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
+                    </>}
                 </li>;
               })}
             </ul>

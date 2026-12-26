@@ -3,7 +3,7 @@ import {
   ACCOUNTS_STORAGE_KEY, APP_DATA_STORAGE_KEY, DEFAULT_SEKRE_CONFIG, HARI_PIKET_OPERASIONAL,
   JADWAL_PIKET_STORAGE_KEY, LOG_PIKET_SELESAI_KEY, ORG_CONFIG,
   PIKET_TERLEWAT_LUNAS_KEY, RADIUS_STORAGE_KEY, TUKAR_JADWAL_STORAGE_KEY,
-  ambilSesiLoginAktif,
+  ambilSesiLoginAktif, getSystemAccessRole, isOfficialAdminAccount,
   bisaAksesAdmin, bisaKelolaPengaturanPiket, buatAkunMassalDariDaftar,
   getDaftarAkunPengurus, getDaftarJadwalTerlewat, getJadwalPiketAktif,
   getKoordinatSekretariat, getDaftarPengajuanTukar,
@@ -106,7 +106,10 @@ function sanitizeLocalData(source) {
     .map(normalizeName));
   const keptMembers = sourceMembers.filter((member) =>
     !isLegacyDemoMember(member) && !ADMIN_USERNAMES.has(normalizeName(member.username || member.nim)));
-  const members = [...adminMembers, ...keptMembers];
+  const members = [
+    ...adminMembers,
+    ...keptMembers.map((member) => ({ ...member, role: 'pengurus', isAdmin: false })),
+  ];
 
   const resolveMemberReference = (value) => {
     const text = String(value || '');
@@ -151,6 +154,13 @@ function sanitizeLocalData(source) {
   );
   const cleaned = {
     ...source,
+    jabatan: (Array.isArray(source.jabatan) ? source.jabatan : initialData.jabatan)
+      .map((position) => {
+        const cleanedPosition = { ...position };
+        delete cleanedPosition.admin;
+        delete cleanedPosition.isAdminEvaluator;
+        return cleanedPosition;
+      }),
     members,
     logs: cleanRecords(source.logs),
     sesiKegiatan: (Array.isArray(source.sesiKegiatan) ? source.sesiKegiatan : [])
@@ -163,7 +173,6 @@ function sanitizeLocalData(source) {
     piketSwapRequests,
     piketActive,
   };
-  const positionById = new Map((cleaned.jabatan || []).map((position) => [position.id, position]));
   const departmentById = new Map((cleaned.bidang || []).map((department) => [department.id, department]));
   const accountCache = cleaned.members.map((member) => ({
     id: member.id,
@@ -173,8 +182,8 @@ function sanitizeLocalData(source) {
     divisi: departmentById.get(member.bidangId)?.nama || member.bidang || 'Pengurus',
     bidangId: member.bidangId,
     jabatanId: member.jabatanId,
-    role: member.role || positionById.get(member.jabatanId)?.id || 'pengurus',
-    isAdmin: Boolean(positionById.get(member.jabatanId)?.isAdminEvaluator || member.isAdmin),
+    role: getSystemAccessRole(member),
+    isAdmin: isOfficialAdminAccount(member),
     aktif: member.aktif !== false,
     password: member.password || '',
   }));
@@ -225,7 +234,10 @@ function migrateLegacyData() {
   const oldPositions = Array.isArray(legacy.jabatan) ? legacy.jabatan : [];
   oldPositions.forEach((position) => {
     if (!migrated.jabatan.some((item) => item.id === position.id)) {
-      migrated.jabatan.push({ ...position, isAdminEvaluator: Boolean(position.admin) });
+      const cleanPosition = { ...position };
+      delete cleanPosition.admin;
+      delete cleanPosition.isAdminEvaluator;
+      migrated.jabatan.push(cleanPosition);
     }
   });
   const oldDepartments = Array.isArray(legacy.bidang) ? legacy.bidang : [];
@@ -304,10 +316,8 @@ function loadData() {
   return sanitizeLocalData(migrateLegacyData());
 }
 
-function hasEvaluatorAccess(data, member) {
-  if (!member?.aktif) return false;
-  const position = data.jabatan.find((item) => item.id === member.jabatanId);
-  return Boolean(position?.isAdminEvaluator || position?.admin);
+function hasEvaluatorAccess(member) {
+  return Boolean(member?.aktif && isOfficialAdminAccount(member));
 }
 
 function publicProfile(data, member) {
@@ -317,10 +327,10 @@ function publicProfile(data, member) {
   const department = data.bidang.find((item) => item.id === member.bidangId);
   return {
     ...safeMember,
-    role: position?.id || '',
+    role: getSystemAccessRole(member),
     bidang: department?.nama || '-',
     jabatan: position?.nama || '-',
-    isAdminEvaluator: hasEvaluatorAccess(data, member),
+    isAdminEvaluator: hasEvaluatorAccess(member),
   };
 }
 
@@ -341,7 +351,7 @@ export function AuthProvider({ children }) {
 
   const userRecord = data.members.find((member) => member.id === memberId && member.aktif) || null;
   const user = publicProfile(data, userRecord);
-  const isAdminEvaluator = Boolean(user && hasEvaluatorAccess(data, userRecord));
+  const isAdminEvaluator = Boolean(user && hasEvaluatorAccess(userRecord));
   const memberIdRef = useRef(memberId);
   const isAdminRef = useRef(isAdminEvaluator);
   memberIdRef.current = memberId;
@@ -384,8 +394,7 @@ export function AuthProvider({ children }) {
           role: metadata.himesbang_role || '',
           is_admin: Boolean(metadata.is_himesbang_admin),
         };
-        const admin = profile.is_admin
-          || ['admin', 'sekum', 'personalia'].includes(String(profile.role).toLowerCase());
+        const admin = isOfficialAdminAccount(profile);
         await seedCloudConfiguration(dataRef.current, admin);
         const snapshot = await fetchCloudSnapshot(dataRef.current, accountId, admin);
         const member = mapProfile(profile, snapshot);
@@ -564,8 +573,7 @@ export function AuthProvider({ children }) {
       setCloudStatus('connecting');
       try {
         const profile = await loginPengurusCloud(username, password);
-        const admin = Boolean(profile.is_admin)
-          || ['admin', 'sekum', 'personalia'].includes(String(profile.role || '').toLowerCase());
+        const admin = isOfficialAdminAccount(profile);
         await seedCloudConfiguration(initialData, admin);
         const cloudSnapshot = await fetchCloudSnapshot(initialData, profile.id, admin);
         const profileMember = mapProfile(profile, cloudSnapshot);
@@ -1175,8 +1183,7 @@ export function AuthProvider({ children }) {
   };
 
   const replacePiketSchedule = (jadwalPiket) => {
-    const role = dataRef.current.jabatan.find((item) => item.id === userRecord?.jabatanId)?.id;
-    if (!bisaAksesAdmin({ isAdmin: userRecord?.isAdmin, role })) return false;
+    if (!isAdminEvaluator) return false;
     const activeDays = Object.keys(initialData.jadwalPiket);
     const activeMemberIds = new Set(dataRef.current.members.filter((member) => member.aktif).map((member) => member.id));
     const valid = jadwalPiket && typeof jadwalPiket === 'object'
@@ -1255,10 +1262,36 @@ export function AuthProvider({ children }) {
     let updatedItems = items;
     if (collection === 'members') {
       const currentMembers = new Map(currentData.members.map((member) => [member.id, member]));
+      if (items.some((member) => isOfficialAdminAccount(member) && !currentMembers.has(member.id))) {
+        setStorageError('Username sekum dan personalia dicadangkan untuk akun sistem resmi.');
+        return false;
+      }
+      if (items.some((member) => !isOfficialAdminAccount(member)
+        && ['admin', 'sekum', 'personalia'].includes(normalizeName(member.role)))) {
+        setStorageError('Role akses Sekum dan Personalia hanya dapat dimiliki akun sistem resmi.');
+        return false;
+      }
       updatedItems = items.map((item) => {
         const previous = currentMembers.get(item.id);
-        return { ...item, password: item.password || previous?.password || '' };
+        if (isOfficialAdminAccount(previous)) {
+          return {
+            ...item,
+            ...previous,
+            role: getSystemAccessRole(previous),
+            isAdmin: true,
+            aktif: true,
+          };
+        }
+        return {
+          ...item,
+          role: 'pengurus',
+          isAdmin: false,
+          password: item.password || previous?.password || '',
+        };
       });
+      const includedIds = new Set(updatedItems.map((member) => member.id));
+      updatedItems.push(...currentData.members.filter((member) =>
+        isOfficialAdminAccount(member) && !includedIds.has(member.id)));
       if (updatedItems.some((member) => !member.username
         || (!member.password && (!cloudAuthenticatedRef.current || !currentMembers.has(member.id))))) {
         setStorageError('Setiap akun baru harus memiliki username dan password.');
@@ -1286,7 +1319,7 @@ export function AuthProvider({ children }) {
         ]),
       );
     }
-    const hasActiveEvaluator = nextData.members.some((member) => hasEvaluatorAccess(nextData, member));
+    const hasActiveEvaluator = nextData.members.some((member) => hasEvaluatorAccess(member));
     if (!hasActiveEvaluator) {
       setStorageError('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
       return false;
@@ -1333,13 +1366,10 @@ export function AuthProvider({ children }) {
       return department;
     };
     const getPosition = (account) => {
-      const requestedRole = normalizeName(account.role);
+      const requestedPosition = normalizeName(account.jabatanId || account.jabatan || 'staf');
       const match = currentData.jabatan.find((position) =>
-        normalizeName(position.id) === requestedRole || normalizeName(position.nama) === requestedRole);
+        normalizeName(position.id) === requestedPosition || normalizeName(position.nama) === requestedPosition);
       if (match) return match;
-      if (requestedRole === 'admin') {
-        return currentData.jabatan.find((position) => position.id === 'sekum');
-      }
       return currentData.jabatan.find((position) => position.id === 'staf')
         || currentData.jabatan[0];
     };
@@ -1348,6 +1378,14 @@ export function AuthProvider({ children }) {
       .map((account) => {
         const previous = currentData.members.find((member) =>
           normalizeName(member.username) === normalizeName(account.username));
+        if (isOfficialAdminAccount(previous)) {
+          return {
+            ...previous,
+            role: getSystemAccessRole(previous),
+            isAdmin: true,
+            aktif: true,
+          };
+        }
         const department = getDepartment(account);
         const position = getPosition(account);
         let id = previous?.id || account.id || `member-${account.nim || account.username}`;
@@ -1364,11 +1402,13 @@ export function AuthProvider({ children }) {
           password: account.password || previous?.password || (previous ? '' : account.nim || account.username),
           bidangId: department.id,
           jabatanId: position?.id || 'staf',
+          role: 'pengurus',
+          isAdmin: false,
           aktif: previous?.aktif ?? account.aktif ?? true,
         };
       });
     const nextData = { ...currentData, bidang: departments, members };
-    if (!nextData.members.some((member) => hasEvaluatorAccess(nextData, member))) {
+    if (!nextData.members.some((member) => hasEvaluatorAccess(member))) {
       try {
         if (previousCache === null) localStorage.removeItem(ACCOUNTS_STORAGE_KEY);
         else localStorage.setItem(ACCOUNTS_STORAGE_KEY, previousCache);
@@ -1394,6 +1434,12 @@ export function AuthProvider({ children }) {
     const currentData = dataRef.current;
     const target = currentData.members.find((member) => member.id === targetMemberId);
     if (!target) return { status: 'error', message: 'Akun pengurus tidak ditemukan.' };
+    if (isOfficialAdminAccount(target) && isSupabaseConfigured && !cloudAuthenticatedRef.current) {
+      return {
+        status: 'error',
+        message: 'Password akun sistem hanya dapat diubah saat login cloud tersambung.',
+      };
+    }
     const password = target.nim || target.username;
     if (cloudAuthenticatedRef.current) {
       try {
@@ -1462,7 +1508,7 @@ export function AuthProvider({ children }) {
 
   const logbookValue = useMemo(() => {
     if (!userRecord) return null;
-    const currentIsAdmin = hasEvaluatorAccess(data, userRecord);
+    const currentIsAdmin = hasEvaluatorAccess(userRecord);
     const scopedLogs = currentIsAdmin
       ? data.logs
       : data.logs.filter((log) => log.memberId === userRecord.id).map(({ poin, ...log }) => log);

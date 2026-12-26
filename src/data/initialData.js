@@ -10,14 +10,16 @@ const bidang = [
 ];
 
 const jabatan = [
-  { id: 'sekum', nama: 'Sekretaris Umum', isAdminEvaluator: true },
-  { id: 'personalia', nama: 'Koordinator Personalia', isAdminEvaluator: true },
-  { id: 'ketua', nama: 'Ketua Umum', isAdminEvaluator: false },
-  { id: 'wakil', nama: 'Wakil Ketua', isAdminEvaluator: false },
-  { id: 'kabid', nama: 'Kepala Bidang', isAdminEvaluator: false },
-  { id: 'sekretaris', nama: 'Sekretaris Bidang', isAdminEvaluator: false },
-  { id: 'bendahara', nama: 'Bendahara', isAdminEvaluator: false },
-  { id: 'staf', nama: 'Staf', isAdminEvaluator: false },
+  { id: 'sekum', nama: 'Sekretaris Umum' },
+  { id: 'personalia', nama: 'Koordinator Personalia' },
+  { id: 'ketua', nama: 'Ketua Umum' },
+  { id: 'wakil-ketua-umum', nama: 'Wakil Ketua Umum' },
+  { id: 'wakil', nama: 'Wakil Ketua' },
+  { id: 'bendahara-umum', nama: 'Bendahara Umum' },
+  { id: 'bendahara', nama: 'Bendahara' },
+  { id: 'kabid', nama: 'Kepala Bidang' },
+  { id: 'sekretaris', nama: 'Sekretaris Bidang' },
+  { id: 'staf', nama: 'Staf' },
 ];
 
 const bobotPoin = {
@@ -40,14 +42,21 @@ export const AUTH_SESSION_KEY = 'himesbang_active_session_v1';
 export const ACCOUNTS_STORAGE_KEY = 'himesbang_user_accounts_v1';
 export const APP_DATA_STORAGE_KEY = 'logbook-evaluasi-v2';
 
-export const ADMIN_ROLES = ['admin', 'sekum', 'personalia'];
+export const ADMIN_ROLES = ['sekum', 'personalia'];
 export const ADMIN_REMINDER_ROLES = ADMIN_ROLES;
 
+export function isOfficialAdminAccount(account) {
+  const username = String(account?.username || account?.nim || '').trim().toLocaleLowerCase('id-ID');
+  return username === 'sekum' || username === 'personalia';
+}
+
+export function getSystemAccessRole(account) {
+  const username = String(account?.username || account?.nim || '').trim().toLocaleLowerCase('id-ID');
+  return username === 'sekum' || username === 'personalia' ? username : 'pengurus';
+}
+
 export function bisaAksesAdmin(user) {
-  if (!user) return false;
-  if (user.isAdmin === true) return true;
-  const role = String(user.role || '').toLowerCase().trim();
-  return ADMIN_ROLES.includes(role);
+  return Boolean(user && user.aktif !== false && isOfficialAdminAccount(user));
 }
 
 export const bisaAksesReminderAdmin = bisaAksesAdmin;
@@ -834,13 +843,9 @@ export const initialData = {
   piketActive: {},
 };
 
-const isAdminAccountRole = (role) => ['admin', 'sekum', 'personalia'].includes(String(role || '').toLowerCase());
-
 function accountRecordsFromData(sourceData) {
   return (sourceData.members || []).map((member) => {
-    const position = (sourceData.jabatan || []).find((item) => item.id === member.jabatanId);
     const department = (sourceData.bidang || []).find((item) => item.id === member.bidangId);
-    const role = position?.id || member.role || 'pengurus';
     return {
       id: member.id,
       username: member.username || member.nim || '',
@@ -849,8 +854,8 @@ function accountRecordsFromData(sourceData) {
       divisi: department?.nama || member.bidang || 'Pengurus',
       bidangId: member.bidangId,
       jabatanId: member.jabatanId,
-      role,
-      isAdmin: Boolean(position?.isAdminEvaluator || position?.admin || isAdminAccountRole(role)),
+      role: getSystemAccessRole(member),
+      isAdmin: isOfficialAdminAccount(member),
       aktif: member.aktif !== false,
       password: member.password || '',
     };
@@ -893,8 +898,25 @@ export function getDaftarAkunPengurus() {
       // The primary application data remains usable if this browser cannot persist the account cache.
     }
   }
-  return result;
+  return result.map((account) => {
+    if (isOfficialAdminAccount(account)) {
+      const defaults = accountRecordsFromData(initialData).find((item) =>
+        String(item.username).toLocaleLowerCase('id-ID')
+          === String(account.username || account.nim).toLocaleLowerCase('id-ID'));
+      const id = account.id || defaults.id;
+      return {
+        ...account,
+        ...defaults,
+        id,
+        password: account.password || (id === defaults.id ? defaults.password : ''),
+      };
+    }
+    return { ...account, role: 'pengurus', isAdmin: false };
+  });
 }
+
+const createAccountId = () => globalThis.crypto?.randomUUID?.()
+  || `member-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
 export function buatAkunMassalDariDaftar(teksInputMassal) {
   const accounts = getDaftarAkunPengurus();
@@ -920,17 +942,30 @@ export function buatAkunMassalDariDaftar(teksInputMassal) {
     const usernameKey = nim.toLocaleLowerCase('id-ID');
     const nama = columns[1];
     const divisi = columns[2] || 'Pengurus';
-    const role = (columns[3] || 'pengurus').toLocaleLowerCase('id-ID');
     const existing = accountsByUsername.get(usernameKey);
+    if (isOfficialAdminAccount(existing || { username: nim })) {
+      jumlahDilewati += 1;
+      return;
+    }
+    const positionName = columns[3] || existing?.jabatanId || 'staf';
+    const position = jabatan.find((item) =>
+      item.id.toLocaleLowerCase('id-ID') === positionName.toLocaleLowerCase('id-ID')
+      || item.nama.toLocaleLowerCase('id-ID') === positionName.toLocaleLowerCase('id-ID'));
+    const requestedRole = (columns[4] || existing?.role || 'pengurus').toLocaleLowerCase('id-ID');
+    if (['admin', 'sekum', 'personalia'].includes(requestedRole)) {
+      jumlahDilewati += 1;
+      return;
+    }
     const account = {
       ...existing,
-      id: existing?.id || `member-${nim}`,
+      id: existing?.id || createAccountId(),
       username: nim,
       nim,
       nama,
       divisi,
-      role,
-      isAdmin: isAdminAccountRole(role),
+      jabatanId: position?.id || 'staf',
+      role: 'pengurus',
+      isAdmin: false,
       aktif: existing?.aktif !== false,
       password: existing?.password || (existing ? '' : nim),
     };

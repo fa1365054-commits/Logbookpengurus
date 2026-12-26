@@ -217,8 +217,7 @@ security definer
 set search_path = public, pg_temp
 as $$
   select coalesce((
-    select account.is_admin
-      or lower(account.role) in ('admin', 'sekum', 'personalia')
+    select lower(account.username) in ('sekum', 'personalia')
     from public.pengurus_accounts as account
     where account.supabase_user_id = auth.uid()
       and account.aktif

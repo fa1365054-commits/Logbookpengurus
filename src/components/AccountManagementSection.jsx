@@ -81,8 +81,8 @@ export default function AccountManagementSection() {
 
       <form className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4" onSubmit={generate}>
         <label className="block text-sm font-bold text-slate-700">Generate akun massal
-          <span className="mt-1 block text-xs font-medium text-slate-500">Satu baris per pengurus: NIM, Nama Lengkap, Divisi/Bidang, Role (opsional; default pengurus).</span>
-          <textarea required rows={5} value={rawList} onChange={(event) => setRawList(event.target.value)} placeholder={'NIM, Nama, Divisi\nH1A123001, Rina Wulandari, PSDM'} className="mt-2 w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#0F172A] focus:ring-2 focus:ring-blue-950/15" />
+          <span className="mt-1 block text-xs font-medium text-slate-500">Satu baris per pengurus: NIM, Nama, Bidang, Jabatan, Role akses (opsional; default pengurus).</span>
+          <textarea required rows={5} value={rawList} onChange={(event) => setRawList(event.target.value)} placeholder={'NIM, Nama, Bidang, Jabatan, Role\nH1A123001, Rina Wulandari, PSDM, Kepala Bidang, pengurus'} className="mt-2 w-full resize-y rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-[#0F172A] focus:ring-2 focus:ring-blue-950/15" />
         </label>
         <button className="btn primary min-h-11 w-full sm:w-auto"><UserPlus size={16} />Generate Akun</button>
       </form>
@@ -104,11 +104,13 @@ export default function AccountManagementSection() {
           <tbody className="divide-y divide-slate-100 bg-white">
             {filteredAccounts.map((account) => <tr key={account.id} className="align-middle">
               <td className="px-3 py-3 font-semibold text-slate-800">{account.nim || account.username}</td>
-              <td className="px-3 py-3 text-slate-700">{account.nama}{account.isAdmin && <span className="ml-2 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-[#0F294A]">Admin</span>}</td>
+              <td className="px-3 py-3 text-slate-700">{account.nama}{account.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">Akun Sistem Terkunci</span>}</td>
               <td className="px-3 py-3 text-slate-600">{account.divisi || 'Pengurus'}</td>
               <td className="px-3 py-3 text-right">
-                <button type="button" disabled={account.isAdmin} onClick={() => resetPassword(account)} className="btn min-h-9 border border-slate-200 bg-white px-2.5 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40" title={account.isAdmin ? 'Reset akun admin dilakukan melalui prosedur organisasi' : 'Reset password ke NIM'}>
-                  <RotateCcw size={14} /><span className="hidden sm:inline">Reset ke NIM</span><span className="sm:hidden"><KeyRound size={14} /></span>
+                <button type="button" onClick={() => resetPassword(account)} className="btn min-h-9 border border-slate-200 bg-white px-2.5 text-xs text-slate-700 hover:bg-slate-50" title={`Reset password ke ${account.nim || account.username}`}>
+                  {account.isAdmin ? <KeyRound size={14} /> : <RotateCcw size={14} />}
+                  <span className="hidden sm:inline">{account.isAdmin ? 'Ubah Password' : 'Reset ke NIM'}</span>
+                  <span className="sm:hidden"><KeyRound size={14} /></span>
                 </button>
               </td>
             </tr>)}

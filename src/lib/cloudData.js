@@ -1,4 +1,5 @@
 import { callHimesbangAuth, supabase, uploadWatermarkedEvidence } from './supabase';
+import { getSystemAccessRole, isOfficialAdminAccount } from '../data/initialData';
 
 const TABLE_LOGS = 'logbook_piket';
 const TABLE_CONFIG = 'konfigurasi_piket';
@@ -21,8 +22,8 @@ export function mapProfile(profile, data) {
     bidangId: department?.id || profile.bidangId || 'bph',
     jabatanId: position?.id || profile.jabatanId || 'staf',
     aktif: profile.aktif !== false,
-    role: profile.role || position?.id || 'pengurus',
-    isAdmin: Boolean(profile.is_admin),
+    role: getSystemAccessRole(profile),
+    isAdmin: isOfficialAdminAccount(profile),
   };
 }
 
@@ -225,10 +226,8 @@ export async function syncChangedCloudData(previous, next, actor, isAdmin) {
   if (!supabase || !actor) return;
   const tasks = [];
   const beforeMembers = new Map(previous.members.map((member) => [member.id, member]));
-  const changedMembers = next.members.filter((member) => !sameJson(
-    beforeMembers.get(member.id),
-    member,
-  ));
+  const changedMembers = next.members.filter((member) => !isOfficialAdminAccount(member)
+    && !sameJson(beforeMembers.get(member.id), member));
   if (changedMembers.length && isAdmin) {
     tasks.push(callHimesbangAuth('sync-accounts', {
       accounts: changedMembers.map((member) => {
@@ -238,7 +237,8 @@ export async function syncChangedCloudData(previous, next, actor, isAdmin) {
           ...member,
           divisi: department?.nama || member.bidang || 'Pengurus',
           jabatan: position?.nama || member.jabatan || 'Staf',
-          is_admin: Boolean(position?.isAdminEvaluator || member.isAdmin),
+          role: getSystemAccessRole(member),
+          is_admin: false,
         };
       }),
     }));
