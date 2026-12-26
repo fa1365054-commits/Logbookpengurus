@@ -16,7 +16,7 @@ Kamera dan GPS memerlukan izin browser serta HTTPS atau `localhost`. Bukti foto 
 
 ## Supabase (opsional)
 
-Untuk memakai akun dan data cloud, isi `.env.local` dan environment Vercel dengan `VITE_SUPABASE_URL` serta `VITE_SUPABASE_ANON_KEY`. Jangan pernah menaruh service-role key pada variabel `VITE_*`.
+Untuk memakai akun dan data cloud, isi `.env.local` dan environment Vercel dengan `VITE_SUPABASE_URL` serta `VITE_SUPABASE_ANON_KEY`. `VITE_SUPABASE_URL` sebaiknya URL root proyek; klien juga menghapus suffix `/rest/v1` atau `/functions/v1` agar endpoint Edge Function dibentuk dari root. Jangan pernah menaruh service-role key pada variabel `VITE_*`.
 
 Sebelum mengaktifkan koneksi:
 

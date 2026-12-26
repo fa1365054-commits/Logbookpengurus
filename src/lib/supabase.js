@@ -1,6 +1,19 @@
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+function getSupabaseProjectUrl(value) {
+  const url = new URL(value.trim());
+  const apiPathIndex = url.pathname.search(/\/(?:rest|functions)\/v1(?:\/|$)/i);
+  if (apiPathIndex >= 0) url.pathname = url.pathname.slice(0, apiPathIndex);
+  url.pathname = url.pathname.replace(/\/+$/, '');
+  url.search = '';
+  url.hash = '';
+  return url.toString().replace(/\/$/, '');
+}
+
+const configuredSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseUrl = configuredSupabaseUrl
+  ? getSupabaseProjectUrl(configuredSupabaseUrl)
+  : '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
