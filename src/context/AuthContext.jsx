@@ -1,0 +1,1072 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ACCOUNTS_STORAGE_KEY, APP_DATA_STORAGE_KEY, DEFAULT_SEKRE_CONFIG, HARI_PIKET_OPERASIONAL,
+  JADWAL_PIKET_STORAGE_KEY, ORG_CONFIG, RADIUS_STORAGE_KEY, ambilSesiLoginAktif,
+  bisaAksesAdmin, bisaKelolaPengaturanPiket, buatAkunMassalDariDaftar,
+  getDaftarAkunPengurus, getDaftarJadwalTerlewat, getKoordinatSekretariat,
+  getTanggalOperasionalTerdekat, hapusSesiLogin, initialData, isHariOperasionalPiket,
+  simpanSesiLogin, validasiLoginPengurus,
+} from '../data/initialData';
+import { haversineDistance } from '../utils/geoValidator';
+import { enqueueOfflineSubmission, listenForNetworkRestore, syncOfflineQueue } from '../utils/offlineQueue';
+
+const STORAGE_KEY = APP_DATA_STORAGE_KEY;
+const LEGACY_KEY = 'logbook-v1';
+const SESSION_KEY = 'logbook-session-v2';
+const PERMISSION_CATEGORIES = new Set([
+  'Sakit',
+  'Jadwal Kuliah Pengganti / Akademik',
+  'Keperluan Keluarga / Mendesak',
+]);
+const WEEKDAYS = ['Minggu', ...HARI_PIKET_OPERASIONAL, 'Sabtu'];
+const AuthContext = createContext(null);
+const LogbookContext = createContext(null);
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const normalizeName = (value) => String(value || '').trim().toLocaleLowerCase('id-ID');
+const localDateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const getWeekday = (date = new Date()) => WEEKDAYS[date.getDay()];
+const makeOfflineId = () => `offline-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+const normalizePiketSchedule = (schedule) => Object.fromEntries(
+  HARI_PIKET_OPERASIONAL.map((day) => [day, Array.isArray(schedule?.[day]) ? schedule[day] : []]),
+);
+
+function migrateLegacyData() {
+  const raw = localStorage.getItem(LEGACY_KEY);
+  if (!raw) return clone(initialData);
+  const legacy = JSON.parse(raw);
+  const migrated = clone(initialData);
+  const oldPositions = Array.isArray(legacy.jabatan) ? legacy.jabatan : [];
+  oldPositions.forEach((position) => {
+    if (!migrated.jabatan.some((item) => item.id === position.id)) {
+      migrated.jabatan.push({ ...position, isAdminEvaluator: Boolean(position.admin) });
+    }
+  });
+  const oldDepartments = Array.isArray(legacy.bidang) ? legacy.bidang : [];
+  oldDepartments.forEach((department) => {
+    if (!migrated.bidang.some((item) => item.id === department.id)) {
+      migrated.bidang.push(department);
+    }
+  });
+  const oldMembers = Array.isArray(legacy.members) ? legacy.members : [];
+  oldMembers.forEach((member, index) => {
+    if (migrated.members.some((item) => normalizeName(item.nama) === normalizeName(member.nama))) return;
+    migrated.members.push({
+      ...member,
+      username: `legacy${index + 1}`,
+      password: 'ubahpassword',
+      aktif: Boolean(member.aktif),
+    });
+  });
+  const oldMembersByName = new Map(migrated.members.map((member) => [normalizeName(member.nama), member]));
+  migrated.logs = (Array.isArray(legacy.logs) ? legacy.logs : []).map((log, index) => {
+    const member = oldMembersByName.get(normalizeName(log.nama));
+    const position = migrated.jabatan.find((item) => item.id === member?.jabatanId);
+    const department = migrated.bidang.find((item) => item.id === member?.bidangId);
+    return {
+      ...log,
+      id: `legacy-${log.id || index}`,
+      memberId: member?.id || log.memberId,
+      username: member?.username || '',
+      jabatan: position?.nama || log.jabatan || '-',
+      bidang: department?.nama || log.bidang || '-',
+      status: log.status || 'Menunggu',
+      verifikator: '',
+    };
+  });
+  migrated.bobotPoin = legacy.weights || migrated.bobotPoin;
+  migrated.sesiKegiatan = clone(initialData.sesiKegiatan);
+  migrated.permohonanIzin = [];
+  migrated.certificates = [];
+  migrated.jadwalPiket = clone(initialData.jadwalPiket);
+  migrated.sekreConfig = clone(initialData.sekreConfig);
+  migrated.piketReports = [];
+  migrated.piketPermissions = [];
+  migrated.piketActive = {};
+  return migrated;
+}
+
+function loadData() {
+  const stored = localStorage.getItem(STORAGE_KEY);
+  if (stored) {
+    const parsed = JSON.parse(stored);
+    return {
+      ...clone(initialData),
+      ...parsed,
+      bidang: parsed.bidang || clone(initialData.bidang),
+      jabatan: parsed.jabatan || clone(initialData.jabatan),
+      bobotPoin: parsed.bobotPoin || parsed.weights || clone(initialData.bobotPoin),
+      members: parsed.members || clone(initialData.members),
+      logs: parsed.logs || [],
+      sesiKegiatan: parsed.sesiKegiatan || clone(initialData.sesiKegiatan),
+      permohonanIzin: parsed.permohonanIzin || [],
+      certificates: parsed.certificates || [],
+      jadwalPiket: normalizePiketSchedule(parsed.jadwalPiket || initialData.jadwalPiket),
+      sekreConfig: {
+        ...clone(DEFAULT_SEKRE_CONFIG),
+        ...parsed.sekreConfig,
+        namaSekretariat: parsed.sekreConfig?.namaSekretariat === 'Sekretariat HIMA'
+          ? DEFAULT_SEKRE_CONFIG.namaSekretariat
+          : parsed.sekreConfig?.namaSekretariat || DEFAULT_SEKRE_CONFIG.namaSekretariat,
+      },
+      piketReports: parsed.piketReports || [],
+      piketPermissions: parsed.piketPermissions || [],
+      piketActive: parsed.piketActive || {},
+    };
+  }
+  return migrateLegacyData();
+}
+
+function hasEvaluatorAccess(data, member) {
+  if (!member?.aktif) return false;
+  const position = data.jabatan.find((item) => item.id === member.jabatanId);
+  return Boolean(position?.isAdminEvaluator || position?.admin);
+}
+
+function publicProfile(data, member) {
+  if (!member) return null;
+  const { password, ...safeMember } = member;
+  const position = data.jabatan.find((item) => item.id === member.jabatanId);
+  const department = data.bidang.find((item) => item.id === member.bidangId);
+  return {
+    ...safeMember,
+    role: position?.id || '',
+    bidang: department?.nama || '-',
+    jabatan: position?.nama || '-',
+    isAdminEvaluator: hasEvaluatorAccess(data, member),
+  };
+}
+
+export function AuthProvider({ children }) {
+  const [data, setData] = useState(loadData);
+  const dataRef = useRef(data);
+  const [memberId, setMemberId] = useState(() => {
+    try {
+      return ambilSesiLoginAktif() || sessionStorage.getItem(SESSION_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [storageError, setStorageError] = useState('');
+  dataRef.current = data;
+
+  const userRecord = data.members.find((member) => member.id === memberId && member.aktif) || null;
+  const user = publicProfile(data, userRecord);
+  const isAdminEvaluator = Boolean(user && hasEvaluatorAccess(data, userRecord));
+
+  useEffect(() => {
+    if (memberId && !data.members.some((member) => member.id === memberId && member.aktif)) {
+      hapusSesiLogin();
+      sessionStorage.removeItem(SESSION_KEY);
+      setMemberId(null);
+    }
+  }, [data.members, memberId]);
+
+  const persist = (nextData) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextData));
+      dataRef.current = nextData;
+      setData(nextData);
+      setStorageError('');
+      return true;
+    } catch {
+      setStorageError('Perubahan tidak tersimpan. Periksa ruang penyimpanan browser.');
+      return false;
+    }
+  };
+
+  const persistAccountData = (nextData) => {
+    if (!persist(nextData)) return false;
+    try {
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(getDaftarAkunPengurus()));
+    } catch (error) {
+      setStorageError(`Data akun tersimpan, tetapi cache akun gagal diperbarui: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+    }
+    return true;
+  };
+
+  const login = (username, password, tetapMasuk = true) => {
+    const verifiedAccount = validasiLoginPengurus(username, password);
+    const account = dataRef.current.members.find((member) =>
+      normalizeName(member.username) === normalizeName(username) && member.password === password && member.aktif);
+    if (!account || (verifiedAccount && verifiedAccount.id !== account.id)) return false;
+    try {
+      simpanSesiLogin(account, tetapMasuk);
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch (error) {
+      setStorageError(error.message || 'Sesi login tidak dapat disimpan di browser.');
+      return false;
+    }
+    setMemberId(account.id);
+    setStorageError('');
+    return true;
+  };
+
+  const logout = () => {
+    hapusSesiLogin();
+    sessionStorage.removeItem(SESSION_KEY);
+    setMemberId(null);
+  };
+
+  const buildLogRecord = (currentData, account, submission, submittedAt, offlineQueueId = '', allowQueuedSession = false) => {
+    const session = currentData.sesiKegiatan.find((item) => item.id === submission.sessionId);
+    const closedBeforeSubmission = session?.closedAt && submittedAt >= new Date(session.closedAt).getTime();
+    if (!session || (!allowQueuedSession && session.status !== 'Buka')
+      || submittedAt > new Date(session.deadline).getTime() || closedBeforeSubmission) return null;
+    const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
+    const department = currentData.bidang.find((item) => item.id === account.bidangId);
+    return {
+      ...submission,
+      id: `log-${submittedAt}-${Math.random().toString(36).slice(2, 8)}`,
+      memberId: account.id,
+      nama: account.nama,
+      username: account.username,
+      bidangId: account.bidangId,
+      bidang: department?.nama || '-',
+      jabatanId: account.jabatanId,
+      jabatan: position?.nama || '-',
+      sessionId: session.id,
+      sessionTitle: session.judul,
+      jenis: session.jenis,
+      poin: currentData.bobotPoin[session.jenis] || 0,
+      status: 'Menunggu',
+      alasan: '',
+      verifikator: '',
+      waktuVerifikasi: null,
+      waktu: Number(submission.waktu) || submittedAt,
+      submittedAt,
+      offlineQueueId,
+    };
+  };
+
+  const enqueueSubmission = async (kind, account, record) => {
+    const queueId = `offline-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+    const payload = { ...record, offlineQueueId: queueId };
+    await enqueueOfflineSubmission({ id: queueId, ownerId: account.id, kind, payload });
+    return { status: 'queued', record: payload };
+  };
+
+  const submitLog = async (submission) => {
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (!submission.kegiatan?.trim() || !submission.foto || submission.gpsValidated !== true
+      || !Number.isFinite(Number(submission.lat)) || !Number.isFinite(Number(submission.lng))) {
+      return { status: 'error', message: 'Logbook harus berisi kegiatan dan bukti foto dengan GPS tervalidasi.' };
+    }
+    const submittedAt = Number(submission.submittedAt) || Date.now();
+    const log = buildLogRecord(currentData, account, submission, submittedAt);
+    if (!log) return { status: 'error', message: 'Sesi kegiatan sudah ditutup atau melewati batas waktu.' };
+    if (!navigator.onLine) return enqueueSubmission('logbook', account, log);
+    if (persist({ ...currentData, logs: [log, ...currentData.logs] })) return { status: 'saved', record: log };
+    try {
+      return await enqueueSubmission('logbook', account, log);
+    } catch (error) {
+      return { status: 'error', message: error.message || 'Laporan gagal disimpan.' };
+    }
+  };
+
+  const submitPermission = async (submission) => {
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (!PERMISSION_CATEGORIES.has(submission.kategori) || !submission.alasan?.trim() || !submission.bukti) {
+      return { status: 'error', message: 'Kategori, alasan, dan lampiran bukti izin wajib diisi.' };
+    }
+    const session = currentData.sesiKegiatan.find((item) => item.id === submission.sessionId);
+    const submittedAt = Number(submission.submittedAt) || Date.now();
+    if (!session || session.status !== 'Buka' || submittedAt > new Date(session.deadline).getTime()) {
+      return { status: 'error', message: 'Sesi izin tidak tersedia atau batas pengajuannya telah lewat.' };
+    }
+    const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
+    const department = currentData.bidang.find((item) => item.id === account.bidangId);
+    const request = {
+      ...submission,
+      id: `izin-${submittedAt}-${Math.random().toString(36).slice(2, 8)}`,
+      memberId: account.id,
+      nama: account.nama,
+      username: account.username,
+      bidang: department?.nama || '-',
+      jabatan: position?.nama || '-',
+      sessionTitle: session.judul,
+      attendanceType: 'Izin / Sakit',
+      poin: 0,
+      status: 'Menunggu',
+      alasanVerifikasi: '',
+      verifikator: '',
+      waktuVerifikasi: null,
+      waktu: submittedAt,
+      submittedAt,
+    };
+    if (!navigator.onLine) return enqueueSubmission('permission', account, request);
+    if (persist({ ...currentData, permohonanIzin: [request, ...currentData.permohonanIzin] })) {
+      return { status: 'saved', record: request };
+    }
+    try {
+      return await enqueueSubmission('permission', account, request);
+    } catch (error) {
+      return { status: 'error', message: error.message || 'Pengajuan izin gagal disimpan.' };
+    }
+  };
+
+  const isPiketDutyAllowed = (currentData, account, dateKey, weekday, proof = {}) => {
+    if (!isHariOperasionalPiket(dateKey)) return false;
+    const approvedLeave = currentData.piketPermissions.some((request) =>
+      request.tanggalKey === dateKey
+      && request.pengurusId === account.id
+      && request.status === 'Disetujui');
+    if (approvedLeave) return false;
+    const roster = currentData.jadwalPiket[weekday] || [];
+    const approvedSubstitution = currentData.piketPermissions.find((request) =>
+      request.tanggalKey === dateKey
+      && request.penggantiId === account.id
+      && request.status === 'Disetujui');
+    const jenisPiket = proof.jenisPiket === 'PENGGANTI' ? 'PENGGANTI' : 'BIASA';
+    if (jenisPiket === 'BIASA') {
+      return roster.includes(account.id) || Boolean(approvedSubstitution);
+    }
+
+    const namaDigantikan = normalizeName(proof.namaDigantikan);
+    if (!namaDigantikan
+      || (namaDigantikan === normalizeName(account.nama) && !proof.idJadwalTerlewat)) return false;
+    if (proof.idJadwalTerlewat) {
+      return getDaftarJadwalTerlewat().some((missed) =>
+        missed.id === proof.idJadwalTerlewat
+        && normalizeName(missed.nama) === namaDigantikan
+        && (!proof.jadwalAsalTerlewat?.memberId
+          || missed.memberId === proof.jadwalAsalTerlewat.memberId));
+    }
+    const targetMember = currentData.members.find((member) =>
+      roster.includes(member.id) && normalizeName(member.nama) === namaDigantikan);
+    const approvedTarget = approvedSubstitution && (
+      normalizeName(approvedSubstitution.namaPengurus) === namaDigantikan
+      || currentData.members.some((member) =>
+        member.id === approvedSubstitution.pengurusId && normalizeName(member.nama) === namaDigantikan)
+    );
+    if (roster.length && !targetMember && !approvedTarget
+      && proof.sumberPengganti !== 'HARI_INI_MANUAL') return false;
+    const alreadyOnDuty = currentData.piketReports.some((report) =>
+      report.status === 'Berjalan'
+      && ((targetMember && report.memberId === targetMember.id)
+        || normalizeName(report.nama) === namaDigantikan));
+    if (alreadyOnDuty) return false;
+    return true;
+  };
+
+  const validatePiketProof = (proof) => {
+    const latitude = Number(proof.latitude);
+    const longitude = Number(proof.longitude);
+    if (!proof.foto || !Number.isFinite(latitude) || !Number.isFinite(longitude)
+      || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return { valid: false, message: 'Bukti foto dan koordinat GPS wajib tersedia.' };
+    }
+    const coordinates = getKoordinatSekretariat();
+    const storedRadius = localStorage.getItem(RADIUS_STORAGE_KEY);
+    const parsedRadius = Number(storedRadius);
+    const radiusMeters = storedRadius !== null && Number.isFinite(parsedRadius)
+      && parsedRadius >= 5 && parsedRadius <= 500
+      ? parsedRadius
+      : Number(dataRef.current.sekreConfig.radiusMeters);
+    const distanceMeters = haversineDistance(
+      { latitude, longitude },
+      coordinates,
+    );
+    if (distanceMeters > Number(radiusMeters)) {
+      return { valid: false, message: `Lokasi berada di luar radius sekretariat ${radiusMeters} meter.` };
+    }
+    return { valid: true, distanceMeters };
+  };
+
+  const savePiketCheckIn = async (proof) => {
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    const date = new Date();
+    const dateKey = localDateKey(date);
+    const weekday = getWeekday(date);
+    const simulatedTesting = import.meta.env.DEV && proof.simulasiLokasi === true;
+    if (!simulatedTesting && !isHariOperasionalPiket(date)) {
+      return { status: 'error', message: 'Piket hanya beroperasi pada hari Senin sampai Jumat.' };
+    }
+    const jenisPiket = proof.jenisPiket === 'PENGGANTI' ? 'PENGGANTI' : 'BIASA';
+    const namaDigantikan = String(proof.namaDigantikan || '').trim();
+    if (!simulatedTesting
+      && !isPiketDutyAllowed(currentData, account, dateKey, weekday, { ...proof, jenisPiket, namaDigantikan })) {
+      return {
+        status: 'error',
+        message: jenisPiket === 'PENGGANTI'
+          ? 'Pengurus yang digantikan tidak valid, sudah hadir, atau nama pengganti belum diisi.'
+          : `Anda tidak tercatat bertugas pada hari ${weekday}.`,
+      };
+    }
+    if (currentData.piketReports.some((report) => report.memberId === account.id && report.status === 'Berjalan')) {
+      return { status: 'error', message: 'Anda sudah memiliki piket yang sedang berjalan.' };
+    }
+    const location = validatePiketProof(proof);
+    if (!location.valid) return { status: 'error', message: location.message };
+    const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
+    const department = currentData.bidang.find((item) => item.id === account.bidangId);
+    const reportId = `piket-${account.id}-${Date.now()}`;
+    const offlineQueueId = navigator.onLine ? '' : makeOfflineId();
+    const report = {
+      id: reportId,
+      memberId: account.id,
+      nama: account.nama,
+      jenisPiket,
+      namaDigantikan: jenisPiket === 'PENGGANTI' ? namaDigantikan : '',
+      catatanPengganti: jenisPiket === 'PENGGANTI' ? String(proof.catatanPengganti || '').trim() : '',
+      tanggalPengganti: jenisPiket === 'PENGGANTI' ? String(proof.tanggalPengganti || dateKey) : dateKey,
+      tanggalPenggantiFormatted: jenisPiket === 'PENGGANTI'
+        ? String(proof.tanggalPenggantiFormatted || '')
+        : '',
+      idJadwalTerlewat: jenisPiket === 'PENGGANTI' ? String(proof.idJadwalTerlewat || '') : '',
+      jadwalAsalTerlewat: jenisPiket === 'PENGGANTI' ? proof.jadwalAsalTerlewat || null : null,
+      bidangId: account.bidangId,
+      bidang: department?.nama || '-',
+      jabatan: position?.nama || '-',
+      tanggalKey: dateKey,
+      hari: weekday,
+      status: 'Berjalan',
+      waktuMasuk: Number(proof.capturedAt) || Date.now(),
+      koordinatMasuk: { latitude: Number(proof.latitude), longitude: Number(proof.longitude) },
+      jarakMasukMeter: Math.round(location.distanceMeters),
+      fotoMasukUrl: proof.foto,
+      simulasiLokasi: simulatedTesting,
+      poin: 0,
+      offlineQueueId,
+    };
+    if (offlineQueueId) {
+      try {
+        await enqueueOfflineSubmission({
+          id: offlineQueueId,
+          ownerId: account.id,
+          kind: 'piket',
+          payload: { action: 'masuk', report },
+        });
+      } catch (error) {
+        return { status: 'error', message: error.message || 'Bukti piket belum dapat dimasukkan ke antrean offline.' };
+      }
+    }
+    if (!persist({ ...currentData, piketReports: [report, ...currentData.piketReports] })) {
+      return { status: 'error', message: 'Bukti piket gagal disimpan di penyimpanan perangkat.' };
+    }
+    window.dispatchEvent(new Event('piket-status-updated'));
+    return { status: offlineQueueId ? 'queued' : 'saved', record: report };
+  };
+
+  const savePiketCheckOut = async (proof) => {
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (!isHariOperasionalPiket(new Date())) {
+      return { status: 'error', message: 'Absen piket hanya dapat diselesaikan pada hari Senin sampai Jumat.' };
+    }
+    const report = currentData.piketReports.find((item) => item.memberId === account.id && item.status === 'Berjalan');
+    if (!report) return { status: 'error', message: 'Tidak ada sesi piket berjalan untuk diselesaikan.' };
+    const capturedAt = Number(proof.capturedAt) || Date.now();
+    const minDurationMs = Number(currentData.sekreConfig.minDurasiMenit) * 60000;
+    if (capturedAt - new Date(report.waktuMasuk).getTime() < minDurationMs) {
+      return { status: 'error', message: `Durasi piket minimal ${currentData.sekreConfig.minDurasiMenit} menit belum terpenuhi.` };
+    }
+    const location = validatePiketProof(proof);
+    if (!location.valid) return { status: 'error', message: location.message };
+    const offlineQueueId = navigator.onLine ? '' : makeOfflineId();
+    const updatedReport = {
+      ...report,
+      status: 'Disetujui',
+      waktuPulang: capturedAt,
+      koordinatPulang: { latitude: Number(proof.latitude), longitude: Number(proof.longitude) },
+      jarakPulangMeter: Math.round(location.distanceMeters),
+      fotoPulangUrl: proof.foto,
+      simulasiLokasi: Boolean(report.simulasiLokasi || proof.simulasiLokasi),
+      durasiMenit: Math.floor((capturedAt - new Date(report.waktuMasuk).getTime()) / 60000),
+      poin: Number(currentData.sekreConfig.poinPerPiket) || 0,
+      kategoriLogbook: report.jenisPiket === 'PENGGANTI'
+        ? report.idJadwalTerlewat
+          ? `Piket Pengganti Terlewat (a.n. ${report.namaDigantikan} · Jadwal ${report.jadwalAsalTerlewat?.tanggalLengkap || '-'} → Diganti ${report.tanggalPenggantiFormatted || report.tanggalPengganti || report.tanggalKey})`
+          : `Piket Pengganti (a.n. ${report.namaDigantikan} · ${report.tanggalPenggantiFormatted || report.tanggalPengganti || report.tanggalKey})`
+        : `Piket Sekretariat (Reguler · ${report.tanggalPenggantiFormatted || report.tanggalKey})`,
+      offlineQueueId: offlineQueueId || report.offlineQueueId,
+    };
+    if (offlineQueueId) {
+      try {
+        await enqueueOfflineSubmission({
+          id: offlineQueueId,
+          ownerId: account.id,
+          kind: 'piket',
+          payload: { action: 'pulang', report: updatedReport },
+        });
+      } catch (error) {
+        return { status: 'error', message: error.message || 'Piket selesai, tetapi bukti belum masuk antrean offline.' };
+      }
+    }
+    const piketReports = currentData.piketReports.map((item) => item.id === report.id ? updatedReport : item);
+    if (!persist({ ...currentData, piketReports })) {
+      return { status: 'error', message: 'Piket selesai, tetapi laporan gagal disimpan di perangkat.' };
+    }
+    window.dispatchEvent(new Event('piket-status-updated'));
+    return { status: offlineQueueId ? 'queued' : 'saved', record: updatedReport };
+  };
+
+  const submitPiketPermission = async (form) => {
+    const { kategoriAlasan, penggantiId } = form;
+    const alasanIzin = String(form.alasanIzin || form.alasanDetail || '').trim();
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    const dateKey = String(form.tanggalKey || '').slice(0, 10);
+    if (!isHariOperasionalPiket(dateKey)) {
+      return { status: 'error', message: 'Tanggal izin harus jatuh pada hari Senin sampai Jumat.' };
+    }
+    if (!dateKey || dateKey < getTanggalOperasionalTerdekat()) {
+      return { status: 'error', message: 'Pilih tanggal piket berikutnya, bukan tanggal yang sudah lewat.' };
+    }
+    const date = new Date(`${dateKey}T12:00:00`);
+    const weekday = getWeekday(date);
+    if (!(currentData.jadwalPiket[weekday] || []).includes(account.id)) {
+      return { status: 'error', message: `Anda tidak memiliki jadwal piket pada hari ${weekday}, ${dateKey}.` };
+    }
+    const replacement = currentData.members.find((member) => member.id === penggantiId && member.aktif);
+    if (!replacement || replacement.id === account.id || !alasanIzin
+      || !String(kategoriAlasan || '').trim()) {
+      return { status: 'error', message: 'Pilih pengurus pengganti dan isi kategori serta alasan izin.' };
+    }
+    if (currentData.piketPermissions.some((request) =>
+      request.pengurusId === account.id && request.tanggalKey === dateKey && request.status !== 'Ditolak')) {
+      return { status: 'error', message: 'Pengajuan izin piket untuk tanggal tersebut sudah tercatat.' };
+    }
+    const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
+    const department = currentData.bidang.find((item) => item.id === account.bidangId);
+    const replacementPosition = currentData.jabatan.find((item) => item.id === replacement.jabatanId);
+    const replacementDepartment = currentData.bidang.find((item) => item.id === replacement.bidangId);
+    const offlineQueueId = navigator.onLine ? '' : makeOfflineId();
+    const request = {
+      id: `piket-izin-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      tanggalKey: dateKey,
+      hari: weekday,
+      pengurusId: account.id,
+      namaPengurus: account.nama,
+      bidangPengurus: department?.nama || '-',
+      bidang: department?.nama || '-',
+      jabatan: position?.nama || '-',
+      kategoriAlasan,
+      alasanIzin,
+      alasanDetail: alasanIzin,
+      penggantiId: replacement.id,
+      namaPengganti: replacement.nama,
+      bidangPengganti: replacementDepartment?.nama || '-',
+      jabatanPengganti: replacementPosition?.nama || '-',
+      tanggal: dateKey,
+      status: 'Menunggu Tinjauan',
+      catatanAdmin: '',
+      ditinjauOleh: '',
+      waktuAjukan: new Date().toISOString(),
+      offlineQueueId,
+    };
+    if (offlineQueueId) {
+      try {
+        await enqueueOfflineSubmission({
+          id: offlineQueueId,
+          ownerId: account.id,
+          kind: 'piket-permission',
+          payload: request,
+        });
+      } catch (error) {
+        return { status: 'error', message: error.message || 'Pengajuan izin belum dapat dimasukkan ke antrean offline.' };
+      }
+    }
+    if (!persist({ ...currentData, piketPermissions: [request, ...currentData.piketPermissions] })) {
+      return { status: 'error', message: 'Pengajuan izin gagal disimpan di perangkat.' };
+    }
+    return { status: offlineQueueId ? 'queued' : 'saved', record: request };
+  };
+
+  const verifyPiketPermission = (requestId, status, note = '') => {
+    if (!isAdminEvaluator || !['Disetujui', 'Ditolak'].includes(status)) return false;
+    if (status === 'Ditolak' && !note.trim()) return false;
+    const request = dataRef.current.piketPermissions.find((item) => item.id === requestId);
+    if (!request || request.status !== 'Menunggu Tinjauan') return false;
+    const piketPermissions = dataRef.current.piketPermissions.map((item) => item.id === requestId ? {
+      ...item,
+      status,
+      catatanAdmin: status === 'Ditolak' ? note.trim() : '',
+      ditinjauOleh: userRecord.nama,
+      waktuTinjau: new Date().toISOString(),
+    } : item);
+    return persist({ ...dataRef.current, piketPermissions });
+  };
+
+  const updateSekreConfig = (sekreConfig) => {
+    const role = dataRef.current.jabatan.find((item) => item.id === userRecord?.jabatanId)?.id;
+    if (!isAdminEvaluator || !bisaKelolaPengaturanPiket(role)) {
+      setStorageError('Pengaturan sekretariat hanya dapat dikelola Personalia atau Sekum.');
+      return false;
+    }
+    if (!/^\d{6}$/.test(String(sekreConfig.adminPin || ''))) {
+      setStorageError('PIN Admin harus terdiri dari tepat 6 angka.');
+      return false;
+    }
+    return persist({ ...dataRef.current, sekreConfig: { ...dataRef.current.sekreConfig, ...sekreConfig } });
+  };
+
+  const syncQueuedSubmission = async (queuedItem) => {
+    const currentData = dataRef.current;
+    const account = currentData.members.find((member) => member.id === queuedItem.ownerId && member.aktif);
+    if (!account) return false;
+    const record = queuedItem.payload;
+    if (queuedItem.kind === 'logbook') {
+      if (currentData.logs.some((item) => item.offlineQueueId === queuedItem.id)) return true;
+      const session = currentData.sesiKegiatan.find((item) => item.id === record.sessionId);
+      if (!session || Number(record.submittedAt) > new Date(session.deadline).getTime()) return false;
+      if (session.closedAt && Number(record.submittedAt) >= new Date(session.closedAt).getTime()) return false;
+      const normalizedLog = buildLogRecord(currentData, account, record, record.submittedAt, queuedItem.id, true);
+      if (!normalizedLog) return false;
+      normalizedLog.poin = Number(record.poin) || 0;
+      return persist({ ...currentData, logs: [normalizedLog, ...currentData.logs] });
+    }
+    if (queuedItem.kind === 'permission') {
+      if (currentData.permohonanIzin.some((item) => item.offlineQueueId === queuedItem.id)) return true;
+      const session = currentData.sesiKegiatan.find((item) => item.id === record.sessionId);
+      if (!session || Number(record.submittedAt) > new Date(session.deadline).getTime()) return false;
+      if (session.closedAt && Number(record.submittedAt) >= new Date(session.closedAt).getTime()) return false;
+      const position = currentData.jabatan.find((item) => item.id === account.jabatanId);
+      const department = currentData.bidang.find((item) => item.id === account.bidangId);
+      const normalizedRequest = {
+        ...record,
+        memberId: account.id,
+        nama: account.nama,
+        username: account.username,
+        jabatan: position?.nama || '-',
+        bidang: department?.nama || '-',
+        sessionTitle: session.judul,
+        poin: 0,
+        offlineQueueId: queuedItem.id,
+      };
+      return persist({ ...currentData, permohonanIzin: [normalizedRequest, ...currentData.permohonanIzin] });
+    }
+    if (queuedItem.kind === 'piket') {
+      const { action, report } = record;
+      const existing = currentData.piketReports.find((item) => item.id === report.id);
+      if (action === 'masuk' && existing) return true;
+      if (action === 'pulang' && existing?.status === 'Disetujui') return true;
+      const piketReports = existing
+        ? currentData.piketReports.map((item) => item.id === report.id ? report : item)
+        : [report, ...currentData.piketReports];
+      return persist({ ...currentData, piketReports });
+    }
+    if (queuedItem.kind === 'piket-permission') {
+      if (currentData.piketPermissions.some((item) => item.id === record.id)) return true;
+      return persist({ ...currentData, piketPermissions: [record, ...currentData.piketPermissions] });
+    }
+    return false;
+  };
+
+  const syncQueuedSubmissionRef = useRef(syncQueuedSubmission);
+  syncQueuedSubmissionRef.current = syncQueuedSubmission;
+  useEffect(() => listenForNetworkRestore((item) => syncQueuedSubmissionRef.current(item)), []);
+
+  const syncOfflineNow = (ownerId = isAdminEvaluator ? undefined : memberId) =>
+    syncOfflineQueue((item) => syncQueuedSubmissionRef.current(item), ownerId);
+
+  const verifyLog = (logId, status, note = '') => {
+    if (!isAdminEvaluator || !['Disetujui', 'Ditolak'].includes(status)) return false;
+    if (status === 'Ditolak' && !note.trim()) return false;
+    const log = dataRef.current.logs.find((item) => item.id === logId);
+    if (!log || log.status !== 'Menunggu') return false;
+    const updatedLogs = dataRef.current.logs.map((item) => item.id === logId ? {
+      ...item,
+      status,
+      alasan: status === 'Ditolak' ? note.trim() : '',
+      verifikator: userRecord.nama,
+      waktuVerifikasi: Date.now(),
+    } : item);
+    return persist({ ...dataRef.current, logs: updatedLogs });
+  };
+
+  const verifyPermission = (requestId, status, note = '') => {
+    if (!isAdminEvaluator || !['Disetujui', 'Ditolak'].includes(status)) return false;
+    if (status === 'Ditolak' && !note.trim()) return false;
+    const request = dataRef.current.permohonanIzin.find((item) => item.id === requestId);
+    if (!request || request.status !== 'Menunggu') return false;
+    const permohonanIzin = dataRef.current.permohonanIzin.map((item) => item.id === requestId ? {
+      ...item,
+      status,
+      alasanVerifikasi: status === 'Ditolak' ? note.trim() : '',
+      verifikator: userRecord.nama,
+      waktuVerifikasi: Date.now(),
+    } : item);
+    return persist({ ...dataRef.current, permohonanIzin });
+  };
+
+  const replaceSessions = (sesiKegiatan) => {
+    if (!isAdminEvaluator) return false;
+    if (sesiKegiatan.some((session) => {
+      const scheduledAt = new Date(session.tanggalPelaksanaan).getTime();
+      const deadline = new Date(session.deadline).getTime();
+      return !session.judul?.trim() || !Object.hasOwn(dataRef.current.bobotPoin, session.jenis)
+        || !Number.isFinite(scheduledAt) || !Number.isFinite(deadline) || deadline <= scheduledAt;
+    })) {
+      setStorageError('Judul, jenis kegiatan, waktu pelaksanaan, dan deadline sesi harus valid.');
+      return false;
+    }
+    return persist({ ...dataRef.current, sesiKegiatan });
+  };
+
+  const replacePiketSchedule = (jadwalPiket) => {
+    const role = dataRef.current.jabatan.find((item) => item.id === userRecord?.jabatanId)?.id;
+    if (!bisaAksesAdmin({ isAdmin: userRecord?.isAdmin, role })) return false;
+    const activeDays = Object.keys(initialData.jadwalPiket);
+    const activeMemberIds = new Set(dataRef.current.members.filter((member) => member.aktif).map((member) => member.id));
+    const valid = jadwalPiket && typeof jadwalPiket === 'object'
+      && Object.keys(jadwalPiket).every((hari) => activeDays.includes(hari))
+      && activeDays.every((hari) => Array.isArray(jadwalPiket[hari])
+      && new Set(jadwalPiket[hari]).size === jadwalPiket[hari].length
+      && jadwalPiket[hari].every((id) => activeMemberIds.has(id)));
+    if (!valid) {
+      setStorageError('Jadwal piket tidak valid. Periksa kembali anggota dan hari yang dipilih.');
+      return false;
+    }
+    const previousSchedule = localStorage.getItem(JADWAL_PIKET_STORAGE_KEY);
+    try {
+      localStorage.setItem(JADWAL_PIKET_STORAGE_KEY, JSON.stringify(jadwalPiket));
+    } catch (error) {
+      setStorageError(`Jadwal piket gagal disimpan: ${error.message || 'penyimpanan browser tidak tersedia.'}`);
+      return false;
+    }
+    if (!persist({ ...dataRef.current, jadwalPiket })) {
+      try {
+        if (previousSchedule === null) localStorage.removeItem(JADWAL_PIKET_STORAGE_KEY);
+        else localStorage.setItem(JADWAL_PIKET_STORAGE_KEY, previousSchedule);
+      } catch {
+        setStorageError('Jadwal gagal disimpan dan nilai jadwal lokal sebelumnya tidak dapat dipulihkan.');
+      }
+      return false;
+    }
+    window.dispatchEvent(new Event('piket-status-updated'));
+    return true;
+  };
+
+  const issueCertificate = (candidate, period, signatories, awardCategory) => {
+    if (!isAdminEvaluator) return { error: 'Hanya evaluator yang dapat menerbitkan sertifikat.' };
+    const currentData = dataRef.current;
+    const category = awardCategory || candidate.judulPenghargaan || 'BEST STAFF OF THE MONTH';
+    const previous = currentData.certificates.find((certificate) =>
+      certificate.period === period
+      && certificate.memberId === candidate.id
+      && (certificate.judulPenghargaan || 'BEST STAFF OF THE MONTH') === category);
+    if (previous) return { certificate: previous };
+    const [year, month] = period.split('-').map(Number);
+    const romanMonths = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+    const sequence = String(currentData.certificates.length + 1).padStart(3, '0');
+    const code = category.includes('KABID') ? 'BK' : 'BS';
+    const certificate = {
+      id: `cert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      nomor: `${sequence}/SERT-${code}/${ORG_CONFIG.singkatan}/${romanMonths[month]}/${year}`,
+      period,
+      memberId: candidate.id,
+      nama: candidate.nama,
+      jabatan: candidate.jabatan,
+      bidang: candidate.bidang,
+      judulPenghargaan: category,
+      signatories,
+      diterbitkanPada: Date.now(),
+    };
+    if (!persist({ ...currentData, certificates: [...currentData.certificates, certificate] })) {
+      return { error: 'Sertifikat dibuat, tetapi nomor penerbitan tidak dapat disimpan.' };
+    }
+    return { certificate };
+  };
+
+  const replaceMasterData = (collection, items) => {
+    if (!isAdminEvaluator || !['bidang', 'jabatan', 'members'].includes(collection)) return false;
+    const currentData = dataRef.current;
+    let updatedItems = items;
+    if (collection === 'members') {
+      const currentMembers = new Map(currentData.members.map((member) => [member.id, member]));
+      updatedItems = items.map((item) => {
+        const previous = currentMembers.get(item.id);
+        return { ...item, password: item.password || previous?.password || '' };
+      });
+      if (updatedItems.some((member) => !member.password || !member.username)) {
+        setStorageError('Setiap pengurus harus memiliki username dan password.');
+        return false;
+      }
+      const usernames = updatedItems.map((member) => normalizeName(member.username));
+      if (new Set(usernames).size !== usernames.length) {
+        setStorageError('Username harus unik.');
+        return false;
+      }
+      if (currentData.logs.some((log) => !updatedItems.some((member) => member.id === log.memberId))
+        || currentData.permohonanIzin.some((request) => !updatedItems.some((member) => member.id === request.memberId))) {
+        setStorageError('Pengurus dengan riwayat logbook atau izin tidak dapat dihapus. Ubah statusnya menjadi nonaktif.');
+        return false;
+      }
+    }
+    const nextData = { ...currentData, [collection]: updatedItems };
+    if (collection === 'members') {
+      const memberIds = new Set(updatedItems.map((member) => member.id));
+      const activeMemberIds = new Set(updatedItems.filter((member) => member.aktif).map((member) => member.id));
+      nextData.jadwalPiket = Object.fromEntries(
+        Object.entries(currentData.jadwalPiket).map(([hari, ids]) => [
+          hari,
+          ids.filter((id) => memberIds.has(id) && activeMemberIds.has(id)),
+        ]),
+      );
+    }
+    const hasActiveEvaluator = nextData.members.some((member) => hasEvaluatorAccess(nextData, member));
+    if (!hasActiveEvaluator) {
+      setStorageError('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
+      return false;
+    }
+    if (collection === 'bidang' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.bidangId))) {
+      setStorageError('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
+      return false;
+    }
+    if (collection === 'jabatan' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.jabatanId))) {
+      setStorageError('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
+      return false;
+    }
+    return persist(nextData);
+  };
+
+  const generateMemberAccounts = (rawText) => {
+    if (!bisaAksesAdmin(user)) return { error: 'Hanya Personalia dan Sekum yang dapat mengelola akun.' };
+    let previousCache;
+    try {
+      previousCache = localStorage.getItem(ACCOUNTS_STORAGE_KEY);
+    } catch (error) {
+      return { error: error.message || 'Penyimpanan akun tidak dapat dibaca.' };
+    }
+
+    const generated = buatAkunMassalDariDaftar(rawText);
+    if (generated.error) return { error: generated.error };
+    const currentData = dataRef.current;
+    const departments = [...currentData.bidang];
+    const usedIds = new Set(currentData.members.map((member) => member.id));
+    const getDepartment = (account) => {
+      let department = departments.find((item) =>
+        item.id === account.bidangId || normalizeName(item.nama) === normalizeName(account.divisi));
+      if (!department) {
+        const baseId = `bidang-${normalizeName(account.divisi).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pengurus'}`;
+        let id = baseId;
+        let suffix = 2;
+        while (departments.some((item) => item.id === id)) {
+          id = `${baseId}-${suffix}`;
+          suffix += 1;
+        }
+        department = { id, nama: account.divisi || 'Pengurus' };
+        departments.push(department);
+      }
+      return department;
+    };
+    const getPosition = (account) => {
+      const requestedRole = normalizeName(account.role);
+      const match = currentData.jabatan.find((position) =>
+        normalizeName(position.id) === requestedRole || normalizeName(position.nama) === requestedRole);
+      if (match) return match;
+      if (requestedRole === 'admin') {
+        return currentData.jabatan.find((position) => position.id === 'sekum');
+      }
+      return currentData.jabatan.find((position) => position.id === 'staf')
+        || currentData.jabatan[0];
+    };
+    const members = generated.daftarTerbaru
+      .filter((account) => account.username && account.nama)
+      .map((account) => {
+        const previous = currentData.members.find((member) =>
+          normalizeName(member.username) === normalizeName(account.username));
+        const department = getDepartment(account);
+        const position = getPosition(account);
+        let id = previous?.id || account.id || `member-${account.nim || account.username}`;
+        if (!previous && usedIds.has(id)) {
+          id = `${id}-${Date.now().toString(36)}`;
+        }
+        usedIds.add(id);
+        return {
+          ...previous,
+          id,
+          username: account.username,
+          nim: account.nim || account.username,
+          nama: account.nama,
+          password: account.password || previous?.password || account.nim || account.username,
+          bidangId: department.id,
+          jabatanId: position?.id || 'staf',
+          aktif: previous?.aktif ?? account.aktif ?? true,
+        };
+      });
+    const nextData = { ...currentData, bidang: departments, members };
+    if (!nextData.members.some((member) => hasEvaluatorAccess(nextData, member))) {
+      try {
+        if (previousCache === null) localStorage.removeItem(ACCOUNTS_STORAGE_KEY);
+        else localStorage.setItem(ACCOUNTS_STORAGE_KEY, previousCache);
+      } catch {
+        setStorageError('Akun tidak diubah; cache akun lama gagal dipulihkan.');
+      }
+      return { error: 'Minimal satu akun aktif Personalia/Sekum harus tetap tersedia.' };
+    }
+    if (!persistAccountData(nextData)) {
+      try {
+        if (previousCache === null) localStorage.removeItem(ACCOUNTS_STORAGE_KEY);
+        else localStorage.setItem(ACCOUNTS_STORAGE_KEY, previousCache);
+      } catch {
+        setStorageError('Akun gagal disimpan dan cache akun lama gagal dipulihkan.');
+      }
+      return { error: 'Akun gagal disimpan. Periksa kapasitas penyimpanan browser.' };
+    }
+    return { ...generated, jumlahDiperbarui: generated.jumlahDiperbarui };
+  };
+
+  const resetAccountPassword = (targetMemberId) => {
+    if (!bisaAksesAdmin(user)) return { status: 'error', message: 'Hanya Personalia dan Sekum yang dapat mereset password.' };
+    const currentData = dataRef.current;
+    const target = currentData.members.find((member) => member.id === targetMemberId);
+    if (!target) return { status: 'error', message: 'Akun pengurus tidak ditemukan.' };
+    const password = target.nim || target.username;
+    const nextData = {
+      ...currentData,
+      members: currentData.members.map((member) =>
+        member.id === targetMemberId ? { ...member, password } : member),
+    };
+    if (!persistAccountData(nextData)) {
+      return { status: 'error', message: 'Password gagal direset. Periksa penyimpanan browser.' };
+    }
+    return { status: 'saved', password };
+  };
+
+  const updateOwnPassword = (currentPassword, nextPassword) => {
+    const account = dataRef.current.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (account.password !== currentPassword) {
+      return { status: 'error', message: 'Password saat ini tidak sesuai.' };
+    }
+    if (String(nextPassword || '').length < 8) {
+      return { status: 'error', message: 'Password baru harus terdiri dari minimal 8 karakter.' };
+    }
+    if (nextPassword === currentPassword) {
+      return { status: 'error', message: 'Password baru harus berbeda dari password saat ini.' };
+    }
+    const nextData = {
+      ...dataRef.current,
+      members: dataRef.current.members.map((member) =>
+        member.id === account.id ? { ...member, password: nextPassword } : member),
+    };
+    if (!persistAccountData(nextData)) {
+      return { status: 'error', message: 'Password gagal diperbarui. Periksa penyimpanan browser.' };
+    }
+    return { status: 'saved' };
+  };
+
+  const updateWeights = (bobotPoin) => {
+    if (!isAdminEvaluator) return false;
+    return persist({ ...dataRef.current, bobotPoin });
+  };
+
+  const authValue = useMemo(() => ({
+    user,
+    isAuthenticated: Boolean(user),
+    isAdminEvaluator,
+    login,
+    logout,
+    storageError,
+  }), [user, isAdminEvaluator, storageError]);
+
+  const logbookValue = useMemo(() => {
+    if (!userRecord) return null;
+    const currentIsAdmin = hasEvaluatorAccess(data, userRecord);
+    const scopedLogs = currentIsAdmin
+      ? data.logs
+      : data.logs.filter((log) => log.memberId === userRecord.id).map(({ poin, ...log }) => log);
+    const scopedPermissions = currentIsAdmin
+      ? data.permohonanIzin
+      : data.permohonanIzin.filter((request) => request.memberId === userRecord.id).map(({ poin, ...request }) => request);
+    const visibleSessions = currentIsAdmin
+      ? data.sesiKegiatan
+      : data.sesiKegiatan.filter((session) => session.status === 'Buka' && new Date(session.deadline).getTime() > Date.now());
+    const weekday = getWeekday();
+    const safePiketMembers = data.members.filter((member) => member.aktif).map((member) => ({
+      id: member.id,
+      nama: member.nama,
+      bidangId: member.bidangId,
+      bidang: data.bidang.find((item) => item.id === member.bidangId)?.nama || '-',
+    }));
+    const activeCoordinates = getKoordinatSekretariat();
+    return {
+      user,
+      isAdminEvaluator: currentIsAdmin,
+      logs: scopedLogs,
+      permohonanIzin: scopedPermissions,
+      sesiKegiatan: visibleSessions,
+      bidang: data.bidang,
+      jabatan: currentIsAdmin ? data.jabatan : [],
+      members: currentIsAdmin ? data.members.map((member) => {
+        const { password, ...safeMember } = member;
+        return safeMember;
+      }) : [],
+      bobotPoin: currentIsAdmin ? data.bobotPoin : {},
+      jenisKegiatan: Object.keys(data.bobotPoin),
+      submitLog,
+      submitPermission,
+      verifyLog,
+      verifyPermission,
+      replaceMasterData,
+      generateMemberAccounts,
+      resetAccountPassword,
+      updateOwnPassword,
+      updateWeights,
+      replaceSessions,
+      jadwalPiket: data.jadwalPiket,
+      piketAllMembers: safePiketMembers,
+      replacePiketSchedule,
+      sekreConfig: currentIsAdmin ? data.sekreConfig : {},
+      piketConfig: currentIsAdmin ? {
+        ...data.sekreConfig,
+        lat: activeCoordinates.latitude,
+        lng: activeCoordinates.longitude,
+      } : {
+        namaSekretariat: data.sekreConfig.namaSekretariat,
+        lat: activeCoordinates.latitude,
+        lng: activeCoordinates.longitude,
+        radiusMeters: data.sekreConfig.radiusMeters,
+        minDurasiMenit: data.sekreConfig.minDurasiMenit,
+      },
+      piketPengurusOptions: currentIsAdmin ? safePiketMembers : safePiketMembers.filter((member) => member.id !== userRecord.id),
+      piketRosterHariIni: (data.jadwalPiket[weekday] || []).map((id) => safePiketMembers.find((member) => member.id === id)).filter(Boolean),
+      piketSubstitutions: currentIsAdmin ? data.piketPermissions : data.piketPermissions.filter((request) => request.penggantiId === userRecord.id),
+      updateSekreConfig,
+      piketReports: currentIsAdmin
+        ? data.piketReports
+        : data.piketReports.filter((report) => report.memberId === userRecord.id)
+          .map(({ poin, ...report }) => report),
+      piketPermissions: currentIsAdmin
+        ? data.piketPermissions
+        : data.piketPermissions.filter((request) => request.pengurusId === userRecord.id),
+      savePiketCheckIn,
+      savePiketCheckOut,
+      submitPiketPermission,
+      verifyPiketPermission,
+      activePiket: data.piketReports.find((report) => report.memberId === userRecord.id && report.status === 'Berjalan') || null,
+      issueCertificate,
+      certificates: currentIsAdmin ? data.certificates : [],
+      syncOfflineNow,
+      storageError,
+    };
+  }, [data, user, userRecord, isAdminEvaluator, storageError]);
+
+  return (
+    <AuthContext.Provider value={authValue}>
+      <LogbookContext.Provider value={logbookValue}>{children}</LogbookContext.Provider>
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth harus digunakan di dalam AuthProvider.');
+  return context;
+}
+
+export function useLogbook() {
+  const context = useContext(LogbookContext);
+  if (!context) throw new Error('useLogbook harus digunakan setelah login di dalam AuthProvider.');
+  return context;
+}
