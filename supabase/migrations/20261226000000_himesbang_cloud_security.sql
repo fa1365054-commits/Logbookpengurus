@@ -1,3 +1,34 @@
+do $$
+declare
+  logbook_id_type text;
+  swap_id_type text;
+begin
+  select udt_name into logbook_id_type
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'logbook_piket'
+      and column_name = 'id';
+  select udt_name into swap_id_type
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'pengajuan_tukar_jadwal'
+      and column_name = 'id';
+
+  if logbook_id_type is distinct from 'uuid' then
+    alter table public.logbook_piket alter column id drop default;
+    alter table public.logbook_piket
+      alter column id type uuid using id::uuid;
+  end if;
+  if swap_id_type is distinct from 'uuid' then
+    alter table public.pengajuan_tukar_jadwal alter column id drop default;
+    alter table public.pengajuan_tukar_jadwal
+      alter column id type uuid using id::uuid;
+  end if;
+exception when others then
+  raise exception 'Could not convert logbook_piket.id and pengajuan_tukar_jadwal.id to UUID. Back up the tables and resolve non-UUID IDs or dependent foreign keys before rerunning. Details: %', sqlerrm;
+end
+$$;
+
 alter table public.pengurus_accounts
   add column if not exists supabase_user_id uuid unique,
   add column if not exists aktif boolean not null default true;

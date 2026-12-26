@@ -20,7 +20,7 @@ Untuk memakai akun dan data cloud, isi `.env.local` dan environment Vercel denga
 
 Sebelum mengaktifkan koneksi:
 
-1. Terapkan `supabase/migrations/20261226000000_himesbang_cloud_security.sql` melalui SQL Editor Supabase. Migration ini mengaktifkan RLS dan mengasumsikan kolom `id` pada tabel logbook dan pengajuan tukar jadwal bertipe UUID.
+1. Terapkan `supabase/migrations/20261226000000_himesbang_cloud_security.sql` melalui SQL Editor Supabase. Migration ini mengaktifkan RLS dan memastikan `id` pada tabel logbook dan pengajuan tukar jadwal bertipe UUID. ID lama yang bukan UUID valid atau memiliki foreign key penghalang akan membuat migration berhenti; backup dan migrasikan relasi tersebut terlebih dahulu.
 2. Buat bucket Storage bernama `bukti-piket` dan tandai sebagai public agar bukti memiliki URL publik.
 3. Deploy Edge Function `himesbang-auth` dari `supabase/functions/himesbang-auth`. Pastikan environment function berisi `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY`; service-role key hanya boleh berada di server.
 4. Pastikan akun awal sudah tersedia di `pengurus_accounts`. Hash SHA-256 lama akan ditingkatkan menjadi PBKDF2 server-side saat login pertama yang berhasil.
