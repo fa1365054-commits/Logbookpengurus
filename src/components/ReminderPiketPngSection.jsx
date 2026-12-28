@@ -248,7 +248,7 @@ function ReminderPiketAdminContent() {
   const canvasRef = useRef(null);
   const [date, setDate] = useState(() => getTanggalOperasionalTerdekat());
   const [dayChoice, setDayChoice] = useState('NEXT_WORKDAY');
-  const [sessionId, setSessionId] = useState('FULL');
+  const [sessionId, setSessionId] = useState('PAGI');
   const [note, setNote] = useState('');
   const [previewUrl, setPreviewUrl] = useState('');
   const [message, setMessage] = useState('');

@@ -106,22 +106,19 @@ export const SEKRETARIAT_CONFIG = {
 export const JADWAL_PIKET_HARIAN = INITIAL_JADWAL_PIKET;
 export const SESI_PIKET_OPTIONS = [
   {
-    id: 'FULL',
-    label: 'Sesi Full Operasional',
-    rentangJam: '08.00 – 16.00 WIB',
-    keterangan: 'Wajib shift minimal 2 jam sesuai slot kosong kuliah',
-  },
-  {
     id: 'PAGI',
-    label: 'Sesi 1 (Pagi)',
-    rentangJam: '08.00 – 12.00 WIB',
-    keterangan: 'Shift pagi minimal 2 jam di sekretariat',
+    label: 'Sesi 1 : Pagi',
+    rentangJam: '09.00 - 11.00 WIB',
   },
   {
     id: 'SIANG',
-    label: 'Sesi 2 (Siang)',
-    rentangJam: '12.00 – 16.00 WIB',
-    keterangan: 'Shift siang minimal 2 jam di sekretariat',
+    label: 'Sesi 2 : Siang',
+    rentangJam: '13.00 - 15.00 WIB',
+  },
+  {
+    id: 'SORE',
+    label: 'Sesi 3 : Sore',
+    rentangJam: '15.00 - 17.00 WIB',
   },
 ];
 
@@ -329,6 +326,13 @@ export function getDetailJadwalReminder(hariTarget) {
 export function formatTeksBroadcastPiket({
   hari, tanggalFormatted, sesiLabel, rentangJam, daftarPetugas = [], catatanSekum = '',
 }) {
+  const notes = [
+    '*Notes:*',
+    '- Bagi pengurus yang piket sekre di hari dan sesi tersebut wajib mengirimkan bukti foto di grup ini serta mengisi kertas absensi piket yang sudah disediakan.',
+    '- Bagi pengurus yang piket wajib memastikan sekre bersih tanpa sampah saat mau keluar.',
+    '- Kegiatan piket sekre dilaksanakan selama 2 jam di setiap sesi.',
+    '- Izin terlambat maksimal 15 menit, izin ke Kabid, Sekum, dan Personalia.',
+  ];
   const listText = daftarPetugas.length
     ? daftarPetugas.map((person) => `${person.no}. ${person.nama} (${person.divisi}) — ${person.slotJam}`).join('\n')
     : '- Belum ada pengurus terjadwal';
@@ -341,8 +345,10 @@ export function formatTeksBroadcastPiket({
     '*Daftar Pengurus Bertugas:*',
     listText,
     '',
-    catatanSekum ? `Catatan Sekum: _${catatanSekum}_` : null,
     'Jangan lupa absen Masuk dan Pulang (minimal 2 jam) dengan foto watermark GPS di dalam radius sekretariat.',
+    '',
+    ...notes,
+    catatanSekum ? `Catatan tambahan dari Sekum: _${catatanSekum}_` : null,
   ].filter((line) => line !== null).join('\n');
 }
 
