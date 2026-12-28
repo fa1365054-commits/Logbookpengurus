@@ -328,7 +328,7 @@ export function formatTeksBroadcastPiket({
 }) {
   const notes = [
     '*Notes:*',
-    '- Bagi pengurus yang piket sekre di hari dan sesi tersebut wajib mengirimkan bukti foto di grup ini serta mengisi kertas absensi piket yang sudah disediakan.',
+    '- Bagi pengurus yang piket sekre di hari dan sesi tersebut wajib mengisi kertas absensi piket yang sudah disediakan.',
     '- Bagi pengurus yang piket wajib memastikan sekre bersih tanpa sampah saat mau keluar.',
     '- Kegiatan piket sekre dilaksanakan selama 2 jam di setiap sesi.',
     '- Izin terlambat maksimal 15 menit, izin ke Kabid, Sekum, dan Personalia.',
