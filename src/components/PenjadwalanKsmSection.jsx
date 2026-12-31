@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
-import { CalendarRange, Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
+import { CalendarRange, Download, FileUp, LoaderCircle, Sparkles, Trash2 } from 'lucide-react';
 import AdminAccessNotice from './AdminAccessNotice';
 import { useLogbook } from '../context/AuthContext';
 import {
   HARI_PIKET_OPERASIONAL, KSM_DATA_STORAGE_KEY, bisaAksesAdmin, cariSlotKosongMin2Jam,
   generateJadwalPiketOtomatis, parseTeksKsmSIAKAD,
 } from '../data/initialData';
+import { compressImage, formatFileSize } from '../lib/imageCompressor';
 import { exportRowsToCsv } from '../utils/exportCsv';
 
 const WORKDAYS = HARI_PIKET_OPERASIONAL;
@@ -45,6 +46,7 @@ function PenjadwalanKsmAdminContent() {
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [rawText, setRawText] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
+  const [compressing, setCompressing] = useState(false);
   const [geminiConsent, setGeminiConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [generated, setGenerated] = useState(null);
@@ -62,20 +64,32 @@ function PenjadwalanKsmAdminContent() {
 
   const handleFileChange = async (event) => {
     const file = event.target.files?.[0] || null;
-    setSelectedFile(file);
+    setSelectedFile(null);
     setMessage('');
     if (!file) return;
     if (/\.(txt|csv)$/i.test(file.name)) {
+      setSelectedFile(file);
       try {
         setRawText(await file.text());
         setMessage('Teks KSM dimuat. Periksa hasil ekstraksi sebelum menyimpan.');
       } catch (error) {
         setMessage(error.message || 'File teks KSM gagal dibaca.');
       }
-    } else {
+      return;
+    }
+    const isImage = file.type.startsWith('image/');
+    setCompressing(isImage);
+    try {
+      const processedFile = isImage ? await compressImage(file) : file;
+      setSelectedFile(processedFile);
+      const sizeInfo = isImage ? ` Foto siap (${formatFileSize(processedFile.size)}).` : '';
       setMessage(geminiApiKey
-        ? 'Untuk mengekstrak PDF/gambar, setujui pengiriman file ke Google Gemini lalu tekan Ekstrak.'
-        : 'PDF/gambar dipilih. Tempel teks jadwal SIAKAD di bawah untuk parsing lokal.');
+        ? `Untuk mengekstrak PDF/gambar, setujui pengiriman file ke Google Gemini lalu tekan Ekstrak.${sizeInfo}`
+        : `PDF/gambar dipilih. Tempel teks jadwal SIAKAD di bawah untuk parsing lokal.${sizeInfo}`);
+    } catch (error) {
+      setMessage(error.message || 'Gambar KSM gagal dioptimalkan.');
+    } finally {
+      setCompressing(false);
     }
   };
 
@@ -226,7 +240,9 @@ function PenjadwalanKsmAdminContent() {
             <input readOnly className="field mt-1.5 min-h-11 bg-slate-100" value={selectedMember?.bidang || ''} placeholder="Terisi dari master pengurus" />
           </label>
           <label className="text-sm font-bold text-slate-700 md:col-span-2">File KSM (PDF, JPG, PNG, TXT, CSV)
-            <input type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,.csv,application/pdf,text/plain,text/csv,image/jpeg,image/png" className="field mt-1.5 min-h-11 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:font-bold file:text-[#0F294A]" onChange={handleFileChange} />
+            <input type="file" disabled={compressing} accept=".pdf,.jpg,.jpeg,.png,.txt,.csv,application/pdf,text/plain,text/csv,image/jpeg,image/png" className="field mt-1.5 min-h-11 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:font-bold file:text-[#0F294A]" onChange={handleFileChange} />
+            {compressing && <span role="status" className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-sky-700"><LoaderCircle size={14} className="animate-spin" />Mengoptimalkan ukuran foto...</span>}
+            {!compressing && selectedFile && selectedFile.type.startsWith('image/') && <span className="mt-1.5 block text-xs font-semibold text-emerald-700">Foto siap ({formatFileSize(selectedFile.size)}) · {selectedFile.name}</span>}
           </label>
           {geminiApiKey && <div className="md:col-span-2">
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Ekstraksi PDF/gambar hanya berjalan setelah Anda menekan tombol dan menyetujui pengiriman file ke Google Gemini. VITE_GEMINI_API_KEY tertanam di browser; gunakan backend proxy untuk produksi.</p>

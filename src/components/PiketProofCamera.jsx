@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, CameraOff, Check, MapPin, RotateCcw, SwitchCamera, X } from 'lucide-react';
+import { Camera, CameraOff, Check, LoaderCircle, MapPin, RotateCcw, SwitchCamera, X } from 'lucide-react';
+import { compressDataUrl, formatFileSize } from '../lib/imageCompressor';
 import { haversineDistance } from '../utils/geoValidator';
 
 const GPS_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 };
@@ -72,6 +73,7 @@ export default function PiketProofCamera({
   const [facingMode, setFacingMode] = useState('environment');
   const [now, setNow] = useState(Date.now());
   const [captured, setCaptured] = useState(null);
+  const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
   const [gpsError, setGpsError] = useState('');
   const [deviceLocation, setDeviceLocation] = useState(null);
@@ -170,7 +172,7 @@ export default function PiketProofCamera({
     : null;
   const withinRadius = cameraLocation !== null && distanceMeters <= Number(config.radiusMeters);
 
-  const capture = () => {
+  const capture = async () => {
     const video = videoRef.current;
     if (!video?.videoWidth) {
       setError('Kamera belum siap untuk mengambil foto.');
@@ -226,16 +228,26 @@ export default function PiketProofCamera({
     watermarkLines.forEach((line, index) => {
       context.fillText(line, left, panelTop + 16 + lineHeight * (index + 1), canvas.width - left * 2);
     });
-    setCaptured({
-      foto: canvas.toDataURL('image/jpeg', 0.7),
-      capturedAt,
-      latitude: cameraLocation.latitude,
-      longitude: cameraLocation.longitude,
-      distanceMeters: distance,
-      simulasiLokasi: locationSimulated,
-    });
+    setCompressing(true);
     setError('');
     setGpsError('');
+    try {
+      const rawFoto = canvas.toDataURL('image/jpeg', 0.85);
+      const compressed = await compressDataUrl(rawFoto, `piket-${action}-${capturedAt}.jpg`);
+      setCaptured({
+        foto: compressed.dataUrl,
+        fotoSizeBytes: compressed.sizeBytes,
+        capturedAt,
+        latitude: cameraLocation.latitude,
+        longitude: cameraLocation.longitude,
+        distanceMeters: distance,
+        simulasiLokasi: locationSimulated,
+      });
+    } catch (compressionError) {
+      setError(compressionError.message || 'Gagal mengoptimalkan ukuran foto.');
+    } finally {
+      setCompressing(false);
+    }
   };
 
   const confirm = () => {
@@ -285,13 +297,15 @@ export default function PiketProofCamera({
               {gpsError && <p role="alert" className="mt-1 font-semibold text-rose-200">{gpsError}</p>}
             </div>
           </div>
+          {compressing && <p role="status" className="mt-3 flex items-center gap-2 text-xs font-semibold text-sky-300"><LoaderCircle size={15} className="animate-spin" />Mengoptimalkan ukuran foto...</p>}
+          {captured && !compressing && <p className="mt-3 text-xs font-semibold text-emerald-300">Foto siap ({formatFileSize(captured.fotoSizeBytes)})</p>}
           <div className="mt-4 grid gap-2 md:grid-cols-2">
             {captured ? <>
               <button type="button" className="btn border border-slate-600 bg-slate-800 text-white hover:bg-slate-700" onClick={() => setCaptured(null)}><RotateCcw size={16} />Ambil Ulang</button>
               <button type="button" className="btn bg-[#0F172A] text-white hover:bg-[#1E3A8A]" onClick={confirm}><Check size={16} />Konfirmasi Bukti</button>
             </> : <>
               <button type="button" className="btn border border-slate-600 bg-slate-800 text-white hover:bg-slate-700" onClick={onCancel}><CameraOff size={16} />Batal</button>
-              <button type="button" className="btn bg-[#0F172A] text-white hover:bg-[#1E3A8A]" disabled={starting || Boolean(error) || !cameraLocation || !withinRadius} onClick={capture}><Camera size={17} />Ambil Foto &amp; Absen {action === 'masuk' ? 'Masuk' : 'Pulang'}</button>
+              <button type="button" className="btn bg-[#0F172A] text-white hover:bg-[#1E3A8A]" disabled={starting || compressing || Boolean(error) || !cameraLocation || !withinRadius} onClick={capture}><Camera size={17} />{compressing ? 'Mengoptimalkan ukuran foto...' : `Ambil Foto & Absen ${action === 'masuk' ? 'Masuk' : 'Pulang'}`}</button>
             </>}
           </div>
         </div>

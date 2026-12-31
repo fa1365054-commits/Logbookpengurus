@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, MapPin, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { Camera, LoaderCircle, MapPin, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { compressDataUrl, formatFileSize } from '../lib/imageCompressor';
 import { captureWatermarkedPhoto } from '../utils/canvasWatermark';
 import { collectGpsSamples, detectGpsAnomaly } from '../utils/geoValidator';
 
@@ -62,6 +63,7 @@ export default function GmapsCamera({ info, onCapture }) {
   const [anomaly, setAnomaly] = useState('');
   const [captured, setCaptured] = useState(null);
   const [capturing, setCapturing] = useState(false);
+  const [compressing, setCompressing] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -175,11 +177,14 @@ export default function GmapsCamera({ info, onCapture }) {
         metadata.gpsValidated = false;
         setAnomaly('Perangkat menandai koordinat GPS sebagai lokasi simulasi. Periksa pengaturan lokasi perangkat.');
       }
-      const foto = captureWatermarkedPhoto(videoRef.current, metadata);
-      setCaptured({ ...metadata, foto });
+      const rawFoto = captureWatermarkedPhoto(videoRef.current, metadata);
+      setCompressing(true);
+      const compressed = await compressDataUrl(rawFoto, `logbook-${metadata.waktu}.jpg`);
+      setCaptured({ ...metadata, foto: compressed.dataUrl, fotoSizeBytes: compressed.sizeBytes });
     } catch (error) {
       setCameraError(error.message || 'Foto tidak dapat dibuat. Coba lagi.');
     } finally {
+      setCompressing(false);
       setCapturing(false);
     }
   };
@@ -215,15 +220,17 @@ export default function GmapsCamera({ info, onCapture }) {
       {cameraError && <p role="alert" className="text-sm text-rose-700">{cameraError}</p>}
       {gpsError && <p role="alert" className="text-sm text-rose-700">{gpsError}</p>}
       {anomaly && <p role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><ShieldAlert size={18} className="shrink-0" />{anomaly}</p>}
+      {compressing && <p role="status" className="flex items-center gap-2 text-xs font-semibold text-sky-700"><LoaderCircle size={15} className="animate-spin" />Mengoptimalkan ukuran foto...</p>}
+      {captured && !compressing && <p className="text-xs font-semibold text-emerald-700">Foto siap ({formatFileSize(captured.fotoSizeBytes)})</p>}
       {!captured && <p className="flex items-center gap-2 text-xs text-slate-500"><ShieldCheck size={15} className="text-sky-700" />Watermark memuat identitas, waktu WIB, dan koordinat atau status GPS.</p>}
       {captured
         ? <div className="grid gap-2 md:grid-cols-2">
           <button type="button" onClick={() => setCaptured(null)} className="btn w-full border border-slate-300 bg-white py-4 text-slate-800 hover:bg-slate-50"><RefreshCw size={19} />Foto Ulang</button>
           <button type="button" onClick={() => onCapture(captured)} className="btn w-full bg-[#0F172A] py-4 text-white hover:bg-[#1E3A8A]"><Camera size={19} />Gunakan Foto Ini</button>
         </div>
-        : <button type="button" onClick={capture} disabled={!ready || capturing}
+        : <button type="button" onClick={capture} disabled={!ready || capturing || compressing}
           className="btn w-full rounded-2xl bg-[#0F172A] py-5 text-base text-white shadow-md hover:bg-[#1E3A8A] disabled:opacity-50 sm:text-lg">
-          <Camera size={21} />{capturing ? 'Menyiapkan foto…' : 'Ambil Foto'}
+          <Camera size={21} />{compressing ? 'Mengoptimalkan ukuran foto...' : capturing ? 'Menyiapkan foto…' : 'Ambil Foto'}
         </button>}
     </div>
   );
