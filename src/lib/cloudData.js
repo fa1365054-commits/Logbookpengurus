@@ -1,5 +1,5 @@
 import { callHimesbangAuth, supabase, uploadWatermarkedEvidence } from './supabase';
-import { getSystemAccessRole, isOfficialAdminAccount } from '../data/initialData';
+import { getSystemAccessRole, initialData, isOfficialAdminAccount } from '../data/initialData';
 
 const TABLE_LOGS = 'logbook_piket';
 const TABLE_CONFIG = 'konfigurasi_piket';
@@ -13,6 +13,51 @@ function getMasterItems(value, fallback) {
   if (!Array.isArray(value)) return fallback;
   return value.filter((item) => item && typeof item.id === 'string' && typeof item.nama === 'string');
 }
+
+function normalizeMasterItems(value, defaults, legacyNames) {
+  const items = getMasterItems(value, []);
+  const defaultIds = new Set(defaults.map((item) => item.id));
+  const defaultNames = new Set(defaults.map((item) => item.nama.toLocaleLowerCase('id-ID')));
+  const excludedNames = new Set([
+    ...defaultNames,
+    ...legacyNames.map((name) => name.toLocaleLowerCase('id-ID')),
+  ]);
+  const customNames = new Set();
+  const customItems = items.filter((item) => {
+    const name = item.nama.trim();
+    const normalizedName = name.toLocaleLowerCase('id-ID');
+    if (!name || defaultIds.has(item.id) || excludedNames.has(normalizedName) || customNames.has(normalizedName)) {
+      return false;
+    }
+    customNames.add(normalizedName);
+    return true;
+  });
+  return [...defaults, ...customItems];
+}
+
+const LEGACY_DIVISION_NAMES = [
+  'BPH',
+  'Personalia',
+  'PSDM',
+  'Komunikasi dan Informasi',
+  'Hubungan Masyarakat',
+  'Kewirausahaan',
+  'Pengabdian Masyarakat',
+  'Minat dan Bakat',
+];
+
+const LEGACY_POSITION_NAMES = [
+  'Sekretaris Umum',
+  'Koordinator Personalia',
+  'Ketua Umum',
+  'Wakil Ketua Umum',
+  'Wakil Ketua',
+  'Bendahara Umum',
+  'Bendahara',
+  'Kepala Bidang',
+  'Sekretaris Bidang',
+  'Staf',
+];
 
 export function mapProfile(profile, data) {
   const department = data.bidang.find((item) =>
@@ -146,8 +191,34 @@ export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
   ]);
   if (swapsResult.error) throw swapsResult.error;
 
-  const bidang = getMasterItems(configuration?.custom_divisions, data.bidang);
-  const jabatan = getMasterItems(configuration?.custom_positions, data.jabatan);
+  const bidang = normalizeMasterItems(
+    configuration?.custom_divisions,
+    initialData.bidang,
+    LEGACY_DIVISION_NAMES,
+  );
+  const jabatan = normalizeMasterItems(
+    configuration?.custom_positions,
+    initialData.jabatan,
+    LEGACY_POSITION_NAMES,
+  );
+  if (isAdmin && configuration
+    && (!sameJson(configuration.custom_divisions, bidang)
+      || !sameJson(configuration.custom_positions, jabatan))) {
+    const { adminPin, ...safeConfig } = data.sekreConfig;
+    void adminPin;
+    const { error } = await supabase.from(TABLE_CONFIG).upsert({
+      ...configuration,
+      id: 'default',
+      kunci: configuration.kunci || 'sekre_config',
+      nilai: configuration.nilai || safeConfig,
+      custom_divisions: bidang,
+      custom_positions: jabatan,
+      jadwal_piket: configuration.jadwal_piket || data.jadwalPiket,
+      sekre_config: configuration.sekre_config || safeConfig,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (error) throw error;
+  }
   const cloudData = { ...data, bidang, jabatan };
   const members = accounts.map((profile) => mapProfile(profile, cloudData));
   const schedule = configuration?.jadwal_piket;

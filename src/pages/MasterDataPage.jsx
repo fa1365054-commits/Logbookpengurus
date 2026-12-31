@@ -45,7 +45,9 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
       return;
     }
     if (items.some((item) => item.id !== currentDraft.id && item.nama.trim().toLocaleLowerCase('id-ID') === nama.toLocaleLowerCase('id-ID'))) {
-      setMessage(`${kindNames[kind]} dengan nama tersebut sudah ada.`);
+      setMessage(kind === 'bidang'
+        ? 'Nama bidang sudah terdaftar'
+        : `${kindNames[kind]} dengan nama tersebut sudah ada.`);
       return;
     }
     if (kind === 'members') {
