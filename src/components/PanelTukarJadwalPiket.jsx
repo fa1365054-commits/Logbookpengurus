@@ -160,7 +160,7 @@ export default function PanelTukarJadwalPiket() {
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Pertukaran jadwal</p><h2 className="font-extrabold text-slate-900">Tukar Jadwal Piket</h2><p className="text-sm text-slate-500">Ajukan pertukaran dengan pengurus lain yang sudah terjadwal. Perubahan aktif setelah disetujui BPH.</p></div>
       </header>
 
-      <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 md:grid-cols-2 lg:grid-cols-3">
         <label className="text-xs font-bold text-slate-600">Jadwal asal Anda
           <select className="field mt-1.5" value={selectedOriginDay} onChange={(event) => { setOriginDay(event.target.value); setTargetDay(''); setPeerId(''); }}><option value="">Pilih hari asal</option>{ownDays.map((day) => <option key={day}>{day}</option>)}</select>
         </label>
@@ -170,12 +170,12 @@ export default function PanelTukarJadwalPiket() {
         <label className="text-xs font-bold text-slate-600">Rekan yang bertukar
           <select className="field mt-1.5" value={selectedPeer?.id || ''} onChange={(event) => setPeerId(event.target.value)}><option value="">Pilih rekan terjadwal</option>{peers.map((member) => <option key={member.id} value={member.id}>{member.nama}</option>)}</select>
         </label>
-        <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs sm:col-span-3">
+        <div className="rounded-lg border border-slate-200 bg-white p-3 text-xs md:col-span-2 lg:col-span-3">
           <p className="font-bold text-slate-700">Pemeriksaan KSM untuk hari baru</p>
           <p className={`mt-1 ${requesterKsm.status === 'AMAN' ? 'text-emerald-700' : requesterKsm.status === 'BENTROK' ? 'text-rose-700' : 'text-amber-700'}`}>{user.nama} · {selectedTargetDay || 'hari tujuan'}: {statusSummary(requesterKsm.status)}{requesterKsm.pesan && requesterKsm.status === 'AMAN' ? ` (${requesterKsm.pesan})` : ''}</p>
           <p className={`mt-1 ${peerKsm.status === 'AMAN' ? 'text-emerald-700' : peerKsm.status === 'BENTROK' ? 'text-rose-700' : 'text-amber-700'}`}>{selectedPeer?.nama || 'Rekan'} · {selectedOriginDay || 'hari asal'}: {statusSummary(peerKsm.status)}{peerKsm.pesan && peerKsm.status === 'AMAN' ? ` (${peerKsm.pesan})` : ''}</p>
         </div>
-        <button type="button" className="btn primary min-h-10 sm:col-span-3 sm:justify-self-start" disabled={!selectedPeer || !selectedOriginDay || !selectedTargetDay || requesterKsm.status === 'BENTROK' || peerKsm.status === 'BENTROK'} onClick={submitRequest}>Ajukan Tukar Jadwal</button>
+        <button type="button" className="btn primary min-h-11 md:col-span-2 md:justify-self-start lg:col-span-3" disabled={!selectedPeer || !selectedOriginDay || !selectedTargetDay || requesterKsm.status === 'BENTROK' || peerKsm.status === 'BENTROK'} onClick={submitRequest}>Ajukan Tukar Jadwal</button>
       </div>
 
       {visibleRequests.length > 0 && <div className="space-y-2">
@@ -186,8 +186,8 @@ export default function PanelTukarJadwalPiket() {
             <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusStyle[request.status] || statusStyle.MENUNGGU_BPH}`}>{statusLabel[request.status] || request.status}</span>
           </div>
           {isApprover && request.status === 'MENUNGGU_BPH' && <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn min-h-9 bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-700" onClick={() => reviewRequest(request, true)}><Check size={14} />Setujui & Tukar</button>
-            <button type="button" className="btn min-h-9 border border-rose-200 bg-white px-3 text-xs text-rose-700 hover:bg-rose-50" onClick={() => reviewRequest(request, false)}><X size={14} />Tolak</button>
+            <button type="button" className="btn min-h-11 bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-700" onClick={() => reviewRequest(request, true)}><Check size={14} />Setujui & Tukar</button>
+            <button type="button" className="btn min-h-11 border border-rose-200 bg-white px-3 text-xs text-rose-700 hover:bg-rose-50" onClick={() => reviewRequest(request, false)}><X size={14} />Tolak</button>
           </div>}
           {request.ditinjauPada && <p className="mt-2 text-xs text-slate-500">Ditinjau {request.disetujuiOleh ? `oleh ${request.disetujuiOleh} · ` : ''}{new Date(request.ditinjauPada).toLocaleString('id-ID')}</p>}
         </article>)}

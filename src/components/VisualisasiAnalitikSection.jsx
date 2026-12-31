@@ -41,7 +41,7 @@ export default function VisualisasiAnalitikSection({
         </p>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         {kpis.map(({ title, value, unit, Icon }) => (
           <article key={title} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
             <div className="flex items-center justify-between gap-2">

@@ -322,25 +322,26 @@ export default function PiketAttendancePage() {
         <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${offline.online ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{offline.online ? <Wifi size={14} /> : <WifiOff size={14} />}{offline.online ? 'Online' : 'Mode Offline'}{offline.count > 0 && ` · ${offline.count} antrean`}</span>
       </header>
 
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,.85fr)]">
       <section className="card space-y-4">
-        <div className="flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><CalendarDays size={19} /></div><div><h3 className="font-extrabold text-slate-900">Jadwal Hari Ini · {todayName}</h3><p className="text-sm text-slate-500">{date.toLocaleDateString('id-ID', { dateStyle: 'full' })} · {piketConfig.namaSekretariat}</p></div></div>{canEditRadius && <button type="button" className="btn min-h-10 shrink-0 border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F294A] hover:bg-slate-50" onClick={() => { setRadiusEditorOpen((open) => !open); setRadiusDraft(String(radiusMax)); setRadiusNotice(''); }}><Settings2 size={15} />{radiusEditorOpen ? 'Tutup' : 'Edit Radius'}</button>}</div>
+        <div className="flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><CalendarDays size={19} /></div><div><h3 className="font-extrabold text-slate-900">Jadwal Hari Ini · {todayName}</h3><p className="text-sm text-slate-500">{date.toLocaleDateString('id-ID', { dateStyle: 'full' })} · {piketConfig.namaSekretariat}</p></div></div>{canEditRadius && <button type="button" className="btn min-h-11 shrink-0 border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F294A] hover:bg-slate-50" onClick={() => { setRadiusEditorOpen((open) => !open); setRadiusDraft(String(radiusMax)); setRadiusNotice(''); }}><Settings2 size={15} />{radiusEditorOpen ? 'Tutup' : 'Edit Radius'}</button>}</div>
         {canEditRadius && radiusEditorOpen && <div className="rounded-xl border border-blue-100 bg-slate-50 p-4">
           <div className="flex flex-wrap items-end gap-3">
             <label className="min-w-40 flex-1 text-sm font-bold text-slate-700">Batas radius (meter)
               <input type="number" min="5" max="500" step="1" value={radiusDraft} onChange={(event) => setRadiusDraft(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900 outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-blue-900/15" />
             </label>
             <div className="flex flex-wrap gap-2" aria-label="Preset radius">
-              {[10, 15, 25, 50].map((preset) => <button key={preset} type="button" className={`min-h-10 rounded-lg border px-3 text-xs font-bold ${Number(radiusDraft) === preset ? 'border-blue-900 bg-blue-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50'}`} onClick={() => setRadiusDraft(String(preset))}>{preset} m</button>)}
+              {[10, 15, 25, 50].map((preset) => <button key={preset} type="button" className={`min-h-11 rounded-lg border px-3 text-xs font-bold ${Number(radiusDraft) === preset ? 'border-blue-900 bg-blue-900 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-blue-50'}`} onClick={() => setRadiusDraft(String(preset))}>{preset} m</button>)}
             </div>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" className="btn min-h-10 bg-[#0F294A] px-4 text-sm text-white hover:bg-blue-900" onClick={() => saveRadius()}><Save size={15} />Simpan Radius</button>
-            <button type="button" className="btn min-h-10 border border-slate-300 bg-white px-4 text-sm text-slate-700 hover:bg-slate-100" onClick={() => { setRadiusDraft('10'); saveRadius(10); }}><RotateCcw size={15} />Reset ke 10m</button>
+            <button type="button" className="btn min-h-11 bg-[#0F294A] px-4 text-sm text-white hover:bg-blue-900" onClick={() => saveRadius()}><Save size={15} />Simpan Radius</button>
+            <button type="button" className="btn min-h-11 border border-slate-300 bg-white px-4 text-sm text-slate-700 hover:bg-slate-100" onClick={() => { setRadiusDraft('10'); saveRadius(10); }}><RotateCcw size={15} />Reset ke 10m</button>
           </div>
           {radiusNotice && <p role="status" className="mt-3 text-sm font-semibold text-slate-700">{radiusNotice}</p>}
           <section className="mt-5 border-t border-slate-200 pt-4">
             <h4 className="font-extrabold text-[#0F294A]">Kalibrasi Titik Koordinat Sekretariat</h4>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
               <div className="rounded-xl border border-slate-200 bg-white p-3">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Koordinat sekretariat aktif</p>
                 <p className="mt-1 font-mono text-sm font-semibold text-slate-800">{koordinatSekretariat.latitude.toFixed(6)}, {koordinatSekretariat.longitude.toFixed(6)}</p>
@@ -352,22 +353,22 @@ export default function PiketAttendancePage() {
               </div>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="btn min-h-10 bg-[#0F294A] px-3 text-xs text-white hover:bg-blue-900" disabled={!location} onClick={calibrateFromCurrentGps}><MapPin size={15} />Kalibrasi dari GPS Sekarang</button>
-              <button type="button" className="btn min-h-10 border border-slate-300 bg-white px-3 text-xs text-slate-700 hover:bg-slate-100" onClick={resetCoordinates}><RotateCcw size={15} />Reset Koordinat Default</button>
+              <button type="button" className="btn min-h-11 bg-[#0F294A] px-3 text-xs text-white hover:bg-blue-900" disabled={!location} onClick={calibrateFromCurrentGps}><MapPin size={15} />Kalibrasi dari GPS Sekarang</button>
+              <button type="button" className="btn min-h-11 border border-slate-300 bg-white px-3 text-xs text-slate-700 hover:bg-slate-100" onClick={resetCoordinates}><RotateCcw size={15} />Reset Koordinat Default</button>
             </div>
             {coordinateNotice && <p role="status" className="mt-3 text-sm font-semibold text-slate-700">{coordinateNotice}</p>}
           </section>
         </div>}
         {piketRosterHariIni.length ? <div className="flex flex-wrap gap-2">{piketRosterHariIni.map((member) => <span key={member.id} className={`rounded-full border px-3 py-1.5 text-xs font-bold ${member.id === user.id ? 'border-blue-200 bg-blue-50 text-[#0F294A]' : 'border-slate-200 bg-slate-50 text-slate-600'}`}>{member.nama}{member.id === user.id ? ' · Anda' : ''}</span>)}</div> : <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Belum ada roster yang ditetapkan untuk hari ini.</p>}
         {approvedSubstitution && <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Izin pengganti Anda telah disetujui. Anda dapat melakukan absen untuk jadwal ini.</p>}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2">
           <div className="rounded-xl border border-slate-200 p-4">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-500"><MapPin size={14} className="mr-1 inline" />Jarak dari sekretariat</p>
                 <p className="mt-1 text-2xl font-extrabold text-slate-900">{distanceMeters === null ? '—' : `${Math.round(distanceMeters)} m`}</p>
               </div>
-              {import.meta.env.DEV && <button type="button" className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold ${locationSimulated ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`} onClick={() => { setSimulateSekreLocation((active) => !active); setMessage(''); }}>
+              {import.meta.env.DEV && <button type="button" className={`min-h-11 rounded-lg border px-2.5 py-2 text-[10px] font-bold ${locationSimulated ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`} onClick={() => { setSimulateSekreLocation((active) => !active); setMessage(''); }}>
                 {locationSimulated ? 'Kembali ke GPS langsung' : 'Simulasi Lokasi di Sekre (Testing)'}
               </button>}
             </div>
@@ -376,7 +377,7 @@ export default function PiketAttendancePage() {
             {locationSimulated && <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-800">Mode testing aktif: koordinat disimulasikan di sekretariat. Bukti akan ditandai sebagai simulasi.</p>}
             {gpsError && <p role="alert" className="mt-2 text-xs text-rose-700">{gpsError}</p>}
           </div>
-          {!activePiket && <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 sm:col-span-2" role="group" aria-label="Pilih jenis piket">
+          {!activePiket && <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1.5 md:col-span-2" role="group" aria-label="Pilih jenis piket">
             {[
               ['BIASA', 'Piket Biasa'],
               ['PENGGANTI', 'Piket Pengganti'],
@@ -483,7 +484,7 @@ export default function PiketAttendancePage() {
             </>}
           </div>
         </div>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 md:grid-cols-2">
           <div className="space-y-2">
             {!activePiket
               ? <button className="btn min-h-12 w-full bg-[#0F172A] text-white hover:bg-[#1E3A8A] disabled:cursor-not-allowed disabled:opacity-50" disabled={!bolehMasuk} onClick={() => { setMessage(''); setCameraAction('masuk'); }}><Camera size={18} />{jenisPiket === 'PENGGANTI' ? 'Masuk · Piket Pengganti' : 'Masuk'}</button>
@@ -508,8 +509,9 @@ export default function PiketAttendancePage() {
           {!personalReports.length && <p className="py-6 text-center text-sm text-slate-500">Belum ada riwayat piket.</p>}
         </div>
       </section>
+      </div>
 
-      {piketPermissions.filter((request) => request.pengurusId === user.id).length > 0 && <section className="card space-y-3"><h3 className="font-extrabold text-slate-900">Riwayat Izin Piket</h3>{piketPermissions.filter((request) => request.pengurusId === user.id).map((request) => <article key={request.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold text-slate-800">{request.hari} · {request.kategoriAlasan}</p><span className="text-xs font-bold text-sky-700">{request.status}</span></div><div className="mt-2 grid gap-2 sm:grid-cols-2"><div><p className="text-xs font-semibold text-slate-500">Pemohon</p><p className="font-bold text-slate-800">{request.namaPengurus || user.nama}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengurus || request.bidang || user.bidang}</span></div><div><p className="text-xs font-semibold text-slate-500">Pengurus Pengganti</p><p className="font-bold text-slate-800">{request.namaPengganti}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengganti || '-'}</span></div></div><p className="mt-2 text-sm text-slate-600">{request.alasanIzin || request.alasanDetail}</p>{request.catatanAdmin && <p className="mt-1 text-xs text-slate-500">Catatan evaluator: {request.catatanAdmin}</p>}</article>)}</section>}
+      {piketPermissions.filter((request) => request.pengurusId === user.id).length > 0 && <section className="card space-y-3"><h3 className="font-extrabold text-slate-900">Riwayat Izin Piket</h3>{piketPermissions.filter((request) => request.pengurusId === user.id).map((request) => <article key={request.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold text-slate-800">{request.hari} · {request.kategoriAlasan}</p><span className="text-xs font-bold text-sky-700">{request.status}</span></div><div className="mt-2 grid gap-2 md:grid-cols-2"><div><p className="text-xs font-semibold text-slate-500">Pemohon</p><p className="font-bold text-slate-800">{request.namaPengurus || user.nama}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengurus || request.bidang || user.bidang}</span></div><div><p className="text-xs font-semibold text-slate-500">Pengurus Pengganti</p><p className="font-bold text-slate-800">{request.namaPengganti}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengganti || '-'}</span></div></div><p className="mt-2 text-sm text-slate-600">{request.alasanIzin || request.alasanDetail}</p>{request.catatanAdmin && <p className="mt-1 text-xs text-slate-500">Catatan evaluator: {request.catatanAdmin}</p>}</article>)}</section>}
 
       <PanelTukarJadwalPiket />
       {izinOpen && <FormIzinPiketModal currentUser={user} pengurusOptions={piketPengurusOptions} bidangOptions={bidang} onSubmit={submitLeave} onClose={(status) => { setIzinOpen(false); if (status) setMessage(status === 'queued' ? 'Pengajuan izin disimpan offline untuk ditinjau.' : 'Pengajuan izin dikirim untuk ditinjau Personalia/Sekum.'); }} />}

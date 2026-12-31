@@ -43,7 +43,7 @@ export default function ChangePasswordModal({ onClose }) {
             <span className="grid size-10 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><KeyRound size={19} /></span>
             <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Keamanan akun</p><h2 id="change-password-title" className="font-extrabold text-slate-900">Ubah Password</h2></div>
           </div>
-          <button type="button" className="grid size-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
+          <button type="button" className="grid size-11 place-items-center rounded-lg text-slate-500 hover:bg-slate-100" onClick={onClose} aria-label="Tutup"><X size={18} /></button>
         </header>
         <form className="mt-5 space-y-3" onSubmit={submit}>
           <label className="block text-sm font-bold text-slate-700">Password saat ini<input required type="password" autoComplete="current-password" className="field mt-1.5" value={form.current} onChange={(event) => setForm({ ...form, current: event.target.value })} /></label>

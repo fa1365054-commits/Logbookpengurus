@@ -217,7 +217,7 @@ export default function GmapsCamera({ info, onCapture }) {
       {anomaly && <p role="alert" className="flex gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><ShieldAlert size={18} className="shrink-0" />{anomaly}</p>}
       {!captured && <p className="flex items-center gap-2 text-xs text-slate-500"><ShieldCheck size={15} className="text-sky-700" />Watermark memuat identitas, waktu WIB, dan koordinat atau status GPS.</p>}
       {captured
-        ? <div className="grid gap-2 sm:grid-cols-2">
+        ? <div className="grid gap-2 md:grid-cols-2">
           <button type="button" onClick={() => setCaptured(null)} className="btn w-full border border-slate-300 bg-white py-4 text-slate-800 hover:bg-slate-50"><RefreshCw size={19} />Foto Ulang</button>
           <button type="button" onClick={() => onCapture(captured)} className="btn w-full bg-[#0F172A] py-4 text-white hover:bg-[#1E3A8A]"><Camera size={19} />Gunakan Foto Ini</button>
         </div>

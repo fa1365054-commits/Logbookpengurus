@@ -193,7 +193,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm" role="tablist" aria-label="Menu dashboard evaluator">
+      <div className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm md:grid-cols-4" role="tablist" aria-label="Menu dashboard evaluator">
         <button role="tab" aria-selected={adminView === 'monitoring'} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-xs font-bold transition sm:text-sm ${adminView === 'monitoring' ? 'border-[#0F172A] bg-[#0F172A] text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`} onClick={() => setAdminView('monitoring')}><ShieldCheck size={17} />Verifikasi & Evaluasi</button>
         <button role="tab" aria-selected={adminView === 'sessions'} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-xs font-bold transition sm:text-sm ${adminView === 'sessions' ? 'border-[#0F172A] bg-[#0F172A] text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`} onClick={() => setAdminView('sessions')}><CalendarDays size={17} />Kelola Sesi Kegiatan</button>
         <button role="tab" aria-selected={adminView === 'piket'} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center text-xs font-bold transition sm:text-sm ${adminView === 'piket' ? 'border-[#0F172A] bg-[#0F172A] text-white shadow-sm' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900'}`} onClick={() => setAdminView('piket')}><CalendarDays size={17} />Jadwal Piket</button>
@@ -206,7 +206,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
               <div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><Lock size={19} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Pengaturan keamanan</p><h2 className="text-lg font-extrabold text-slate-900">Atur PIN Dashboard</h2><p className="text-sm text-slate-500">PIN digunakan oleh akun evaluator yang sudah terverifikasi Personalia atau Sekum.</p></div></div>
               <form className="space-y-3" onSubmit={changeAdminPin}>
                 <label className="block text-sm font-bold text-slate-700">PIN saat ini<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} type="password" autoComplete="current-password" className="field mt-1.5" value={pinForm.current} onChange={(event) => setPinForm({ ...pinForm, current: event.target.value.replace(/\D/g, '') })} /></label>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 md:grid-cols-2">
                   <label className="block text-sm font-bold text-slate-700">PIN baru<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} type="password" autoComplete="new-password" className="field mt-1.5" value={pinForm.next} onChange={(event) => setPinForm({ ...pinForm, next: event.target.value.replace(/\D/g, '') })} /></label>
                   <label className="block text-sm font-bold text-slate-700">Konfirmasi PIN baru<input required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} type="password" autoComplete="new-password" className="field mt-1.5" value={pinForm.confirm} onChange={(event) => setPinForm({ ...pinForm, confirm: event.target.value.replace(/\D/g, '') })} /></label>
                 </div>
@@ -220,7 +220,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
           </> : <>
       <section>
         <div className="mb-3"><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Evaluator · {user.nama}</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Ringkasan Pengelolaan</h2></div>
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
           {stats.map(({ title, value, Icon, style }) => <article key={title} className="card flex items-center gap-3 !p-4 sm:!p-5">
             <div className={`grid size-11 shrink-0 place-items-center rounded-xl ${style}`}><Icon size={21} /></div>
             <div><p className="text-2xl font-extrabold text-slate-900">{value}</p><p className="text-xs font-semibold text-slate-500">{title}</p></div>
@@ -235,7 +235,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1">
           {['Menunggu', 'Semua', 'Disetujui', 'Ditolak'].map((status) => <button key={status} onClick={() => setQueueFilter(status)}
-            className={`shrink-0 rounded-full border px-4 py-2 text-xs font-bold ${queueFilter === status ? 'border-[#0F294A] bg-[#0F294A] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>
+            className={`min-h-11 shrink-0 rounded-full border px-4 text-xs font-bold ${queueFilter === status ? 'border-[#0F294A] bg-[#0F294A] text-white' : 'border-slate-200 bg-white text-slate-600'}`}>
             {status === 'Menunggu' ? `Menunggu · ${pendingCount}` : status === 'Disetujui' ? 'Terverifikasi' : status}
           </button>)}
         </div>
@@ -286,7 +286,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
 
       <section className="card space-y-4">
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Kehadiran kegiatan</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">Izin Resmi & Alfa</h2><p className="mt-1 text-sm text-slate-500">Rekap sesi yang sudah ditutup atau melewati deadline.</p></div>
-        {attendanceBySession.map(({ session, hadir, izin, menunggu, alfa }) => <article key={session.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-slate-800">{session.judul}</h3><span className="text-xs text-slate-500">{new Date(session.deadline).toLocaleDateString('id-ID')}</span></div><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-lg bg-emerald-50 p-2 text-center"><p className="text-lg font-extrabold text-emerald-700">{hadir}</p><p className="text-[11px] font-semibold text-emerald-700">Hadir</p></div><div className="rounded-lg bg-sky-50 p-2 text-center"><p className="text-lg font-extrabold text-sky-700">{izin}</p><p className="text-[11px] font-semibold text-sky-700">Izin disetujui</p></div><div className="rounded-lg bg-amber-50 p-2 text-center"><p className="text-lg font-extrabold text-amber-700">{menunggu}</p><p className="text-[11px] font-semibold text-amber-700">Izin menunggu</p></div><div className="rounded-lg bg-rose-50 p-2 text-center"><p className="text-lg font-extrabold text-rose-700">{alfa}</p><p className="text-[11px] font-semibold text-rose-700">Alfa</p></div></div></article>)}
+        {attendanceBySession.map(({ session, hadir, izin, menunggu, alfa }) => <article key={session.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-bold text-slate-800">{session.judul}</h3><span className="text-xs text-slate-500">{new Date(session.deadline).toLocaleDateString('id-ID')}</span></div><div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-4"><div className="rounded-lg bg-emerald-50 p-2 text-center"><p className="text-lg font-extrabold text-emerald-700">{hadir}</p><p className="text-[11px] font-semibold text-emerald-700">Hadir</p></div><div className="rounded-lg bg-sky-50 p-2 text-center"><p className="text-lg font-extrabold text-sky-700">{izin}</p><p className="text-[11px] font-semibold text-sky-700">Izin disetujui</p></div><div className="rounded-lg bg-amber-50 p-2 text-center"><p className="text-lg font-extrabold text-amber-700">{menunggu}</p><p className="text-[11px] font-semibold text-amber-700">Izin menunggu</p></div><div className="rounded-lg bg-rose-50 p-2 text-center"><p className="text-lg font-extrabold text-rose-700">{alfa}</p><p className="text-[11px] font-semibold text-rose-700">Alfa</p></div></div></article>)}
         {!attendanceBySession.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Rekap kehadiran tersedia setelah deadline sesi berakhir.</p>}
       </section>
 
@@ -295,7 +295,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
           <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Evaluasi keaktifan</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Rekapitulasi & Analitik</h2></div>
           <button className="btn primary w-full sm:w-auto" onClick={exportReport}><Download size={17} />Ekspor CSV / Excel</button>
         </div>
-        <div className="card grid gap-3 sm:grid-cols-2">
+        <div className="card grid gap-3 md:grid-cols-2">
           <label className="text-xs font-bold text-slate-500">Bidang<select className="field mt-1.5" value={reportField} onChange={(event) => setReportField(event.target.value)}><option value="">Semua bidang</option>{bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select></label>
           <label className="text-xs font-bold text-slate-500">Periode bulan<input type="month" className="field mt-1.5" value={reportMonth} onChange={(event) => setReportMonth(event.target.value)} /></label>
         </div>
@@ -307,7 +307,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
           tingkatKehadiranPiket={piketAttendanceRate}
         />
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           {bidang.map((department) => {
             const departmentLogs = reportApproved.filter((log) => log.bidangId === department.id);
             const departmentPiket = filteredPiket.filter((report) => report.bidangId === department.id);
@@ -335,7 +335,7 @@ export default function AdminDashboardPage({ onLockDashboard }) {
       <section className="card">
         <details>
           <summary className="cursor-pointer font-extrabold text-slate-800">Pengaturan bobot poin kegiatan</summary>
-          <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 md:grid-cols-2">
             {Object.entries(bobotPoin).map(([activity, points]) => <label key={activity} className="flex items-center justify-between gap-3 text-sm font-semibold text-slate-700">{activity}<span className="flex items-center gap-2"><input aria-label={`Bobot poin ${activity}`} type="number" min="0" className="field !w-24" value={points} onChange={(event) => updateWeights({ ...bobotPoin, [activity]: Math.max(0, Number(event.target.value)) })} /><span className="text-xs text-slate-400">poin</span></span></label>)}
           </div>
         </details>

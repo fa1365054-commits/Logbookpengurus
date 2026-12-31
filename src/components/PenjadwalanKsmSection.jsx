@@ -218,27 +218,27 @@ function PenjadwalanKsmAdminContent() {
       </header>
 
       <>
-        <div className="grid gap-3 rounded-xl border border-blue-100 bg-slate-50 p-4 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-xl border border-blue-100 bg-slate-50 p-4 md:grid-cols-2">
           <label className="text-sm font-bold text-slate-700">Nama Pengurus
             <select className="field mt-1.5 min-h-11" value={selectedMemberId} onChange={(event) => setSelectedMemberId(event.target.value)}><option value="">Pilih pengurus dari master</option>{piketAllMembers.map((member) => <option key={member.id} value={member.id}>{member.nama}</option>)}</select>
           </label>
           <label className="text-sm font-bold text-slate-700">Divisi
             <input readOnly className="field mt-1.5 min-h-11 bg-slate-100" value={selectedMember?.bidang || ''} placeholder="Terisi dari master pengurus" />
           </label>
-          <label className="text-sm font-bold text-slate-700 sm:col-span-2">File KSM (PDF, JPG, PNG, TXT, CSV)
+          <label className="text-sm font-bold text-slate-700 md:col-span-2">File KSM (PDF, JPG, PNG, TXT, CSV)
             <input type="file" accept=".pdf,.jpg,.jpeg,.png,.txt,.csv,application/pdf,text/plain,text/csv,image/jpeg,image/png" className="field mt-1.5 min-h-11 file:mr-3 file:rounded-md file:border-0 file:bg-blue-50 file:px-3 file:py-1 file:font-bold file:text-[#0F294A]" onChange={handleFileChange} />
           </label>
-          {geminiApiKey && <div className="sm:col-span-2">
+          {geminiApiKey && <div className="md:col-span-2">
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">Ekstraksi PDF/gambar hanya berjalan setelah Anda menekan tombol dan menyetujui pengiriman file ke Google Gemini. VITE_GEMINI_API_KEY tertanam di browser; gunakan backend proxy untuk produksi.</p>
             <label className="mt-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" className="mt-0.5 accent-[#0F294A]" checked={geminiConsent} onChange={(event) => setGeminiConsent(event.target.checked)} />Saya memahami file KSM akan dikirim ke Google Gemini untuk diekstrak.</label>
-            <button type="button" className="btn mt-2 min-h-9 border border-blue-200 bg-white px-3 text-xs font-bold text-[#0F294A]" disabled={!selectedFile || !geminiConsent || busy || /\.(txt|csv)$/i.test(selectedFile?.name || '')} onClick={extractWithGemini}><Sparkles size={14} />{busy ? 'Mengekstrak…' : 'Ekstrak PDF/Gambar dengan Gemini Flash'}</button>
+            <button type="button" className="btn mt-2 min-h-11 border border-blue-200 bg-white px-3 text-xs font-bold text-[#0F294A]" disabled={!selectedFile || !geminiConsent || busy || /\.(txt|csv)$/i.test(selectedFile?.name || '')} onClick={extractWithGemini}><Sparkles size={14} />{busy ? 'Mengekstrak…' : 'Ekstrak PDF/Gambar dengan Gemini Flash'}</button>
           </div>}
-          <label className="text-sm font-bold text-slate-700 sm:col-span-2">Tempel teks jadwal SIAKAD
+          <label className="text-sm font-bold text-slate-700 md:col-span-2">Tempel teks jadwal SIAKAD
             <textarea className="field mt-1.5 min-h-28 resize-y font-mono text-xs" placeholder={'Contoh:\nSenin, Matematika, 08:00 - 10:00\nSelasa, Praktikum, 13.00 - 15.00'} value={rawText} onChange={(event) => setRawText(event.target.value)} />
           </label>
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <button type="button" className="btn primary min-h-10" onClick={saveKsm}><FileUp size={15} />Simpan Data KSM</button>
-            <button type="button" className="btn ghost min-h-10" disabled={!ksmRecords.length} onClick={resetKsm}><Trash2 size={15} />Reset Daftar KSM</button>
+          <div className="flex flex-wrap gap-2 md:col-span-2">
+            <button type="button" className="btn primary min-h-11" onClick={saveKsm}><FileUp size={15} />Simpan Data KSM</button>
+            <button type="button" className="btn ghost min-h-11" disabled={!ksmRecords.length} onClick={resetKsm}><Trash2 size={15} />Reset Daftar KSM</button>
           </div>
         </div>
 
@@ -246,7 +246,7 @@ function PenjadwalanKsmAdminContent() {
           <div className="mb-3 flex items-center justify-between gap-2"><h3 className="font-extrabold text-slate-900">Data KSM Pengurus</h3><span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-[#0F294A]">{ksmRecords.length} berkas</span></div>
           <div className="space-y-3">
             {previews.map((record) => <article key={record.memberId} className="rounded-xl border border-slate-200 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold text-slate-900">{record.nama}</p><span className="inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{record.divisi}</span>{record.namaFile && <p className="mt-1 text-xs text-slate-500">{record.namaFile}</p>}</div><button type="button" className="btn min-h-8 border border-rose-200 bg-white px-2.5 text-xs text-rose-700 hover:bg-rose-50" onClick={() => removeKsm(record.memberId)}>Hapus</button></div>
+              <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-bold text-slate-900">{record.nama}</p><span className="inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{record.divisi}</span>{record.namaFile && <p className="mt-1 text-xs text-slate-500">{record.namaFile}</p>}</div><button type="button" className="btn min-h-11 border border-rose-200 bg-white px-2.5 text-xs text-rose-700 hover:bg-rose-50" onClick={() => removeKsm(record.memberId)}>Hapus</button></div>
               <div className="mt-3 flex flex-wrap gap-2">{WORKDAYS.map((day) => <span key={day} className={`rounded-lg border px-2 py-1 text-[11px] ${record.freeSlots[day].length ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><b>{day}</b>: {record.freeSlots[day].length ? record.freeSlots[day].map((slot) => `${slot.mulai}–${slot.selesai}`).join(', ') : '—'}</span>)}</div>
             </article>)}
             {!ksmRecords.length && <p className="rounded-xl bg-slate-50 p-5 text-center text-sm text-slate-500">Belum ada data KSM yang disimpan.</p>}

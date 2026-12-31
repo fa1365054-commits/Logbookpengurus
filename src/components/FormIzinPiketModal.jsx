@@ -66,11 +66,11 @@ export default function FormIzinPiketModal({ currentUser, pengurusOptions, bidan
   return (
     <div role="presentation" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/70 p-3 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="piket-leave-title" className="my-auto w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl sm:p-6">
-        <div className="mb-5 flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><HeartPulse size={20} /></div><div><h2 id="piket-leave-title" className="font-extrabold text-slate-900">Form Izin Piket</h2><p className="mt-1 text-sm text-slate-500">Pilih pengganti dan tuliskan alasan. Pengajuan ditinjau evaluator.</p></div></div><button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" aria-label="Tutup form izin" onClick={() => onClose()}><X size={19} /></button></div>
+        <div className="mb-5 flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 place-items-center rounded-xl bg-rose-50 text-rose-700"><HeartPulse size={20} /></div><div><h2 id="piket-leave-title" className="font-extrabold text-slate-900">Form Izin Piket</h2><p className="mt-1 text-sm text-slate-500">Pilih pengganti dan tuliskan alasan. Pengajuan ditinjau evaluator.</p></div></div><button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Tutup form izin" onClick={() => onClose()}><X size={19} /></button></div>
         <form className="space-y-4" onSubmit={submit}>
           <fieldset className="space-y-3 rounded-xl border border-slate-200 p-4">
             <legend className="px-1 text-sm font-extrabold text-[#0F294A]">Data Pengaju Izin</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               <label className="block text-sm font-bold text-slate-700">Nama Pengurus<input readOnly className="field mt-1.5 min-h-11 bg-slate-50 text-slate-700" value={currentUser.nama} /></label>
               <label className="block text-sm font-bold text-slate-700">Bidang<input readOnly className="field mt-1.5 min-h-11 bg-slate-50 text-slate-700" value={currentUser.bidang} /></label>
             </div>
@@ -87,7 +87,7 @@ export default function FormIzinPiketModal({ currentUser, pengurusOptions, bidan
           <label className="block text-sm font-bold text-slate-700">Kategori alasan<select className="field mt-1.5" value={form.kategoriAlasan} onChange={(event) => setForm({ ...form, kategoriAlasan: event.target.value })}>{JENIS_ALASAN_IZIN_PIKET.map((reason) => <option key={reason}>{reason}</option>)}</select></label>
           <fieldset className="space-y-3 rounded-xl border border-slate-200 p-4">
             <legend className="px-1 text-sm font-extrabold text-[#0F294A]">Pengurus Pengganti</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-2">
               <label className="block text-sm font-bold text-slate-700">Bidang Pengganti<select className="field mt-1.5 min-h-11" value={bidangPenggantiId} onChange={(event) => changeReplacementDepartment(event.target.value)}><option value="">Semua Bidang</option>{bidangOptions.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select></label>
               <label className="block text-sm font-bold text-slate-700">Nama Pengurus Pengganti<select required className="field mt-1.5 min-h-11" value={form.penggantiId} onChange={(event) => changeReplacement(event.target.value)}><option value="">Pilih nama pengurus</option>{filteredReplacementOptions.map((member) => <option key={member.id} value={member.id}>{member.nama}</option>)}</select></label>
             </div>

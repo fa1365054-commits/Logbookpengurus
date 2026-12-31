@@ -1324,16 +1324,25 @@ export function AuthProvider({ children }) {
     if (!hasActiveEvaluator) {
       return fail('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
     }
-    const removedItemIds = new Set(
-      (collection === 'bidang' ? currentData.bidang : currentData.jabatan)
-        .filter((item) => !updatedItems.some((updatedItem) => updatedItem.id === item.id))
-        .map((item) => item.id),
-    );
-    if (collection === 'bidang' && nextData.members.some((member) => removedItemIds.has(member.bidangId))) {
-      return fail('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
+    if (collection === 'bidang') {
+      const removedItemIds = new Set(
+        currentData.bidang
+          .filter((item) => !updatedItems.some((updatedItem) => updatedItem.id === item.id))
+          .map((item) => item.id),
+      );
+      if (nextData.members.some((member) => removedItemIds.has(member.bidangId))) {
+        return fail('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
+      }
     }
-    if (collection === 'jabatan' && nextData.members.some((member) => removedItemIds.has(member.jabatanId))) {
-      return fail('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
+    if (collection === 'jabatan') {
+      const removedItemIds = new Set(
+        currentData.jabatan
+          .filter((item) => !updatedItems.some((updatedItem) => updatedItem.id === item.id))
+          .map((item) => item.id),
+      );
+      if (nextData.members.some((member) => removedItemIds.has(member.jabatanId))) {
+        return fail('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
+      }
     }
     if (!persist(nextData, { skipCloudSync: true })) {
       return { ok: false, cloudSynced: false, message: 'Perubahan tidak tersimpan. Periksa ruang penyimpanan browser.' };

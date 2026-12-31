@@ -66,7 +66,7 @@ export default function ApresiasiBulananSection({
                         bulanTahun: bulanTerpilih,
                         judulPenghargaan: category,
                       })}
-                      className="rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#1E3A8A] disabled:cursor-not-allowed disabled:bg-slate-400"
+                      className="min-h-11 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-bold text-white transition hover:bg-[#1E3A8A] disabled:cursor-not-allowed disabled:bg-slate-400"
                     >
                       {alreadyIssued ? 'Sertifikat Terbit' : 'Buat Sertifikat'}
                     </button>

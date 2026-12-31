@@ -392,7 +392,7 @@ function ReminderPiketAdminContent() {
       </header>
 
       <>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm font-bold text-slate-700">Hari piket
             <select className="field mt-1.5" value={dayChoice} onChange={(event) => changeDayChoice(event.target.value)}>
               <option value="NEXT_WORKDAY">Hari kerja terdekat ({getWeekday(date)})</option>

@@ -65,15 +65,15 @@ export default function BestStaffCertificateModal({ candidate, period, awardCate
   return (
     <div role="presentation" className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/70 p-3 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="certificate-title" className="my-auto max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6">
-        <div className="mb-4 flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-700"><Award size={21} /></div><div><h2 id="certificate-title" className="font-extrabold text-slate-900">Sertifikat {category === 'BEST KABID OF THE MONTH' ? 'Best Kabid' : 'Best Staff'} of the Month</h2><p className="mt-1 text-sm text-slate-500">{candidate.nama} · {dateParts.namaBulan} {dateParts.tahun}</p></div></div><button aria-label="Tutup pratinjau" className="rounded-lg p-2 text-slate-400 hover:bg-slate-100" onClick={onClose}><X size={19} /></button></div>
+        <div className="mb-4 flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-700"><Award size={21} /></div><div><h2 id="certificate-title" className="font-extrabold text-slate-900">Sertifikat {category === 'BEST KABID OF THE MONTH' ? 'Best Kabid' : 'Best Staff'} of the Month</h2><p className="mt-1 text-sm text-slate-500">{candidate.nama} · {dateParts.namaBulan} {dateParts.tahun}</p></div></div><button aria-label="Tutup pratinjau" className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" onClick={onClose}><X size={19} /></button></div>
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-100">{previewUrl ? <img src={previewUrl} alt={`Pratinjau sertifikat ${candidate.nama}`} className="w-full" /> : <div className="grid min-h-48 place-items-center text-sm text-slate-500">Membuat pratinjau sertifikat…</div>}</div>
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
           <label className="block text-xs font-bold text-slate-600">Nama penandatangan Sekretaris Umum<input className="field mt-1.5" value={namaSekum} onChange={(event) => setNamaSekum(event.target.value)} disabled={Boolean(existing)} /></label>
           <label className="block text-xs font-bold text-slate-600">Nama penandatangan Personalia<input className="field mt-1.5" value={namaPersonalia} onChange={(event) => setNamaPersonalia(event.target.value)} disabled={Boolean(existing)} /></label>
         </div>
         <p className="mt-3 text-xs text-slate-500">Nomor sertifikat: <b className="text-slate-700">{previewCertificate.nomor}</b>. Satu sertifikat per kategori penghargaan diterbitkan untuk setiap bulan.</p>
         {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        <div className="mt-4 grid gap-2 md:grid-cols-2">
           <button className="btn ghost" onClick={() => download('png')} disabled={downloading}><FileImage size={17} />{downloading ? 'Menyiapkan…' : 'Download PNG'}</button>
           <button className="btn primary" onClick={() => download('pdf')} disabled={downloading}><FileText size={17} /><Download size={16} />{downloading ? 'Menyiapkan…' : 'Download PDF'}</button>
         </div>

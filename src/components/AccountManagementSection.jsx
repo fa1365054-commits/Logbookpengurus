@@ -89,7 +89,7 @@ export default function AccountManagementSection() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <label className="relative block sm:w-72"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama atau NIM" className="field pl-9" /></label>
-        {!isSupabaseConfigured && <button type="button" className="btn min-h-10 border border-[#0F294A] bg-white text-[#0F294A] hover:bg-blue-50" onClick={copyCredentials}><Copy size={15} />Salin Daftar Kredensial</button>}
+        {!isSupabaseConfigured && <button type="button" className="btn min-h-11 border border-[#0F294A] bg-white text-[#0F294A] hover:bg-blue-50" onClick={copyCredentials}><Copy size={15} />Salin Daftar Kredensial</button>}
       </div>
       {isSupabaseConfigured && <p className="text-xs text-slate-500">{cloudStatus === 'connected' ? 'Password cloud diverifikasi server-side dan tidak dibaca atau disimpan dalam cache pengurus.' : 'Mode cloud disiapkan; kredensial tidak disalin dari browser.'}</p>}
 
@@ -107,7 +107,7 @@ export default function AccountManagementSection() {
               <td className="px-3 py-3 text-slate-700">{account.nama}{account.isAdmin && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">Akun Sistem Terkunci</span>}</td>
               <td className="px-3 py-3 text-slate-600">{account.divisi || 'Pengurus'}</td>
               <td className="px-3 py-3 text-right">
-                <button type="button" onClick={() => resetPassword(account)} className="btn min-h-9 border border-slate-200 bg-white px-2.5 text-xs text-slate-700 hover:bg-slate-50" title={`Reset password ke ${account.nim || account.username}`}>
+                <button type="button" onClick={() => resetPassword(account)} className="btn min-h-11 border border-slate-200 bg-white px-2.5 text-xs text-slate-700 hover:bg-slate-50" title={`Reset password ke ${account.nim || account.username}`}>
                   {account.isAdmin ? <KeyRound size={14} /> : <RotateCcw size={14} />}
                   <span className="hidden sm:inline">{account.isAdmin ? 'Ubah Password' : 'Reset ke NIM'}</span>
                   <span className="sm:hidden"><KeyRound size={14} /></span>

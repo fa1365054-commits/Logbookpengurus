@@ -35,7 +35,7 @@ function DashboardJadwalPiketAdminContent() {
             role="tab"
             aria-selected={subTab === id}
             onClick={() => setSubTab(id)}
-            className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition sm:text-sm ${
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition sm:text-sm ${
               subTab === id
                 ? 'border-[#0F172A] bg-[#0F172A] text-white shadow-sm'
                 : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'

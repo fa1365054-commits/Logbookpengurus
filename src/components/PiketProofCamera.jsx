@@ -249,7 +249,7 @@ export default function PiketProofCamera({
       <section role="dialog" aria-modal="true" aria-labelledby="piket-camera-title" className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-slate-700 bg-[#0F172A] text-white shadow-2xl">
         <header className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
           <div><p className="text-[10px] font-bold uppercase tracking-widest text-sky-300">Bukti kamera langsung</p><h2 id="piket-camera-title" className="font-extrabold">{actionTitle} · {shiftDetails.jenisPiket === 'PENGGANTI' ? 'PIKET PENGGANTI' : 'PIKET REGULER'}</h2></div>
-          <button type="button" aria-label="Tutup kamera" className="rounded-lg p-2 text-slate-300 hover:bg-white/10" onClick={onCancel}><X size={19} /></button>
+          <button type="button" aria-label="Tutup kamera" className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-300 hover:bg-white/10" onClick={onCancel}><X size={19} /></button>
         </header>
         <div className="p-3 sm:p-5">
           <div className="relative h-[60vh] min-h-64 max-h-[600px] overflow-hidden rounded-xl border border-slate-700 bg-black sm:h-[65vh] sm:min-h-96">
@@ -271,7 +271,7 @@ export default function PiketProofCamera({
             </div>}
             {starting && !error && <div className="absolute inset-0 grid place-items-center bg-slate-950/70 text-sm text-slate-200"><Camera size={19} className="mr-2 inline" />Membuka kamera…</div>}
             {error && <div role="alert" className="absolute inset-x-3 top-14 rounded-xl border border-rose-300/30 bg-rose-950/90 p-3 text-xs text-rose-100">{error}</div>}
-            {!starting && !error && !captured && <button type="button" onClick={() => setFacingMode((mode) => mode === 'environment' ? 'user' : 'environment')} className="absolute right-3 top-3 grid size-10 place-items-center rounded-full border border-white/20 bg-black/55 text-white hover:bg-black/80" aria-label="Ganti kamera"><SwitchCamera size={18} /></button>}
+            {!starting && !error && !captured && <button type="button" onClick={() => setFacingMode((mode) => mode === 'environment' ? 'user' : 'environment')} className="absolute right-3 top-3 grid size-11 place-items-center rounded-full border border-white/20 bg-black/55 text-white hover:bg-black/80" aria-label="Ganti kamera"><SwitchCamera size={18} /></button>}
           </div>
           <div className={`mt-3 flex items-start gap-2 rounded-xl border p-3 ${withinRadius ? 'border-emerald-800 bg-emerald-950/50 text-emerald-100' : 'border-amber-800 bg-amber-950/50 text-amber-100'}`}>
             <MapPin size={17} className="mt-0.5 shrink-0" />
@@ -285,7 +285,7 @@ export default function PiketProofCamera({
               {gpsError && <p role="alert" className="mt-1 font-semibold text-rose-200">{gpsError}</p>}
             </div>
           </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+          <div className="mt-4 grid gap-2 md:grid-cols-2">
             {captured ? <>
               <button type="button" className="btn border border-slate-600 bg-slate-800 text-white hover:bg-slate-700" onClick={() => setCaptured(null)}><RotateCcw size={16} />Ambil Ulang</button>
               <button type="button" className="btn bg-[#0F172A] text-white hover:bg-[#1E3A8A]" onClick={confirm}><Check size={16} />Konfirmasi Bukti</button>

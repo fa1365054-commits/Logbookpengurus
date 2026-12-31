@@ -62,7 +62,7 @@ export default function OnDutyPiketWidget({ onBukaTabPiket }) {
         </div>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-700/70 bg-blue-950 px-3 py-1 text-xs font-bold text-blue-100"><Users size={14} />{onDuty.length} aktif</span>
-          {onBukaTabPiket && <button type="button" className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-600" onClick={onBukaTabPiket}>Absen Piket<ArrowRight size={14} /></button>}
+          {onBukaTabPiket && <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-600" onClick={onBukaTabPiket}>Absen Piket<ArrowRight size={14} /></button>}
         </div>
       </header>
 

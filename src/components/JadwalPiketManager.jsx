@@ -108,16 +108,17 @@ export default function JadwalPiketManager() {
 
   return (
     <div className="space-y-5">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(280px,.8fr)_minmax(0,1.2fr)]">
       <section className="card space-y-4">
         <div className="flex items-start gap-3">
           <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><UserPlus size={19} /></div>
           <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Pengaturan evaluator</p><h2 className="text-lg font-extrabold text-slate-900">Tambah Jadwal Piket</h2><p className="text-sm text-slate-500">Pilih beberapa pengurus untuk satu hari atau bagikan otomatis ke hari dengan petugas paling sedikit.</p></div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 md:grid-cols-2">
           <label className="text-xs font-bold text-slate-600">Hari piket<select className="field mt-1.5" value={hariDipilih} onChange={(event) => setHariDipilih(event.target.value)}>{HARI_PIKET.map((hari) => <option key={hari}>{hari}</option>)}</select></label>
           <label className="text-xs font-bold text-slate-600">Filter bidang<select className="field mt-1.5" value={bidangDipilih} onChange={(event) => setBidangDipilih(event.target.value)}><option value="">Semua bidang</option>{bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select></label>
-          <label className="relative block sm:col-span-2"><span className="sr-only">Cari nama atau username pengurus</span><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="field pl-10" placeholder="Cari nama atau username pengurus" value={pencarian} onChange={(event) => setPencarian(event.target.value)} /></label>
+          <label className="relative block md:col-span-2"><span className="sr-only">Cari nama atau username pengurus</span><Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="field pl-10" placeholder="Cari nama atau username pengurus" value={pencarian} onChange={(event) => setPencarian(event.target.value)} /></label>
         </div>
 
         <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200">
@@ -148,7 +149,7 @@ export default function JadwalPiketManager() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Roster mingguan</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">Jadwal Piket</h2></div><span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-[#0F294A]">{totalAssignments} penugasan</span></div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {HARI_PIKET.map((hari, index) => {
             const dayMembers = schedule[hari] || [];
             return <article key={hari} className="card !p-0">
@@ -161,7 +162,7 @@ export default function JadwalPiketManager() {
                   return <li key={memberId} className="flex items-center gap-2 px-4 py-3">
                     <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-sky-50 text-xs font-extrabold text-sky-800">{member?.nama?.charAt(0) || '?'}</span>
                     <span className="min-w-0 flex-1"><span className="block truncate text-sm font-bold text-slate-800">{member?.nama || 'Pengurus tidak ditemukan'}</span><span className="block truncate text-xs text-slate-500">{bidang.find((item) => item.id === member?.bidangId)?.nama || 'Bidang tidak tersedia'}</span></span>
-                    <button type="button" className="grid size-8 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={`Hapus ${member?.nama || 'pengurus'} dari jadwal ${hari}`} onClick={() => removeAssignment(hari, memberId)}><X size={16} /></button>
+                    <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-700" aria-label={`Hapus ${member?.nama || 'pengurus'} dari jadwal ${hari}`} onClick={() => removeAssignment(hari, memberId)}><X size={16} /></button>
                   </li>;
                 })}
                 {!dayMembers.length && <li className="px-4 py-7 text-center text-xs text-slate-400">{index === 0 ? 'Belum ada petugas terjadwal.' : 'Tambahkan pengurus ke roster hari ini.'}</li>}
@@ -170,6 +171,7 @@ export default function JadwalPiketManager() {
           })}
         </div>
       </section>
+      </div>
 
       <section className="card space-y-3">
         <div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><HeartPulse size={19} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Tinjauan evaluator</p><h2 className="font-extrabold text-slate-900">Antrean Form Izin Piket</h2><p className="text-sm text-slate-500">Pengganti baru dapat menggantikan jadwal setelah izin disetujui.</p></div></div>

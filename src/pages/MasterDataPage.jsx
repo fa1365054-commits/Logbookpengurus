@@ -265,10 +265,10 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
                 return <li key={item.id} className="flex items-center gap-2 px-4 py-3">
                   <div className="min-w-0 flex-1"><p className="truncate text-sm font-bold text-slate-800">{item.nama}{lockedSystemAccount && <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">Akun Sistem Terkunci</span>}</p><p className="truncate text-xs text-slate-500">{kind === 'members' ? `${item.username} · ${department} · ${position} · ${item.aktif ? 'Aktif' : 'Nonaktif'}` : kind === 'jabatan' ? 'Jabatan pengurus' : `${members.filter((member) => member.bidangId === item.id).length} pengurus`}</p></div>
                   {lockedSystemAccount
-                    ? <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Ubah password ${item.nama}`} onClick={() => changeSystemPassword(item)}><KeyRound size={15} /><span className="hidden sm:inline">Ubah Password</span></button>
+                    ? <button className="btn ghost !min-h-11 !px-2.5 !py-2" aria-label={`Ubah password ${item.nama}`} onClick={() => changeSystemPassword(item)}><KeyRound size={15} /><span className="hidden sm:inline">Ubah Password</span></button>
                     : <>
-                      <button disabled={saving} className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
-                      <button disabled={saving} className="btn border border-rose-200 bg-white !min-h-9 !px-2.5 !py-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
+                      <button disabled={saving} className="btn ghost !min-h-11 !px-2.5 !py-2" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
+                      <button disabled={saving} className="btn border border-rose-200 bg-white !min-h-11 !px-2.5 !py-2 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
                     </>}
                 </li>;
               })}
