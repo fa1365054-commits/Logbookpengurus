@@ -3,6 +3,7 @@ import { ArrowRight, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
 import { getDetailJadwalReminder, getNamaHariIni } from '../data/initialData';
 import { useAuth } from '../context/AuthContext';
 import BrandHeader from '../components/BrandHeader';
+import InstallAppButton from '../components/InstallAppButton';
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -77,6 +78,7 @@ export default function LoginPage() {
             </form>
 
             <p className="mt-5 text-center text-[11px] leading-5 text-slate-400">Akun pengurus dikelola oleh admin HIMESBANG. Hubungi Sekum atau Personalia jika Anda belum memiliki akses.</p>
+            <InstallAppButton className="mt-4 flex flex-col items-center" />
           </div>
           <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-live="polite">
             <div className="flex items-center justify-between gap-3">

@@ -12,6 +12,7 @@ import AdminLockGate from './components/AdminLockGate';
 import OnDutyPiketWidget from './components/OnDutyPiketWidget';
 import BrandHeader from './components/BrandHeader';
 import ChangePasswordModal from './components/ChangePasswordModal';
+import InstallAppButton from './components/InstallAppButton';
 
 const staffTabs = [
   ['Logbook', ClipboardList, PengurusLogbookPage],
@@ -106,8 +107,9 @@ function Application() {
           ? <ProtectedDashboard key={`${user.id}-${currentTab[0]}-${gateRevision}`} unlocked={dashboardUnlocked} onUnlock={unlockDashboard} onLock={lockDashboard} />
           : <Page key={`${user.id}-${currentTab[0]}`} />}
       </main>
-      <footer className="mx-auto mt-10 max-w-7xl border-t border-blue-900/50 px-4 py-4 text-center text-xs text-slate-400 sm:px-6 md:px-8">
-        © 2027 • Developed by <span className="font-semibold text-sky-700">HIMESBANG FEB Unsoed</span>
+      <footer className="mx-auto mt-10 flex max-w-7xl flex-col items-center gap-3 border-t border-blue-900/50 px-4 py-4 text-center text-xs text-slate-400 sm:px-6 md:px-8">
+        <InstallAppButton className="w-full max-w-xs sm:w-auto" />
+        <p>© 2027 • Developed by <span className="font-semibold text-sky-700">HIMESBANG FEB Unsoed</span></p>
       </footer>
       <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(15,41,74,0.08)] backdrop-blur md:hidden">
         {tabs.map(([name, Icon]) => <button key={name} onClick={() => setTab(name)} aria-current={currentTab[0] === name ? 'page' : undefined}
