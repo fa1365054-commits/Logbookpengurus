@@ -24,7 +24,7 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     username: '',
     password: '',
     bidangId: bidang[0]?.id || '',
-    jabatanId: jabatan.find((position) => position.nama === 'Staf')?.id || jabatan[0]?.id || '',
+    jabatanId: jabatan.find((position) => position.nama === 'Staff Bidang')?.id || jabatan[0]?.id || '',
     role: 'pengurus',
     aktif: true,
   });
@@ -85,14 +85,18 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
         isAdmin: false,
         password: currentDraft.password.trim(),
       };
+    } else if (kind === 'bidang' && !currentDraft.id) {
+      item = { id: makeId(), nama };
     } else if (kind === 'jabatan') {
       item = { id: currentDraft.id || makeId(), nama };
     } else {
       item = { ...currentDraft, id: currentDraft.id || makeId(), nama };
     }
-    const next = currentDraft.id
-      ? items.map((existing) => existing.id === currentDraft.id ? item : existing)
-      : [...items, item];
+    const next = kind === 'bidang' && !currentDraft.id
+      ? [...bidang, item]
+      : currentDraft.id
+        ? items.map((existing) => existing.id === currentDraft.id ? item : existing)
+        : [...items, item];
     setSaving(true);
     try {
       const result = await replaceMasterData(kind, next);

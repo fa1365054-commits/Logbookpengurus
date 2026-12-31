@@ -1,25 +1,21 @@
 const bidang = [
-  { id: 'bph', nama: 'BPH' },
-  { id: 'personalia', nama: 'Personalia' },
+  { id: 'bph', nama: 'Sekretaris Umum' },
+  { id: 'bendahara-umum', nama: 'Bendahara Umum' },
+  { id: 'pengabdian', nama: 'Kajian dan Pendidikan' },
+  { id: 'minat-bakat', nama: 'Penelitian' },
+  { id: 'humas', nama: 'Eksternal' },
   { id: 'psdm', nama: 'PSDM' },
-  { id: 'kominfo', nama: 'Komunikasi dan Informasi' },
-  { id: 'humas', nama: 'Hubungan Masyarakat' },
+  { id: 'kominfo', nama: 'Penerbitan Informasi' },
+  { id: 'advokasi', nama: 'Advokasi' },
+  { id: 'personalia', nama: 'Personalia' },
   { id: 'kewirausahaan', nama: 'Kewirausahaan' },
-  { id: 'pengabdian', nama: 'Pengabdian Masyarakat' },
-  { id: 'minat-bakat', nama: 'Minat dan Bakat' },
 ];
 
 const jabatan = [
-  { id: 'sekum', nama: 'Sekretaris Umum' },
-  { id: 'personalia', nama: 'Koordinator Personalia' },
-  { id: 'ketua', nama: 'Ketua Umum' },
+  { id: 'ketua-umum', nama: 'Ketua Umum' },
   { id: 'wakil-ketua-umum', nama: 'Wakil Ketua Umum' },
-  { id: 'wakil', nama: 'Wakil Ketua' },
-  { id: 'bendahara-umum', nama: 'Bendahara Umum' },
-  { id: 'bendahara', nama: 'Bendahara' },
   { id: 'kabid', nama: 'Kepala Bidang' },
-  { id: 'sekretaris', nama: 'Sekretaris Bidang' },
-  { id: 'staf', nama: 'Staf' },
+  { id: 'staf', nama: 'Staff Bidang' },
 ];
 
 const bobotPoin = {
@@ -818,7 +814,7 @@ export const initialData = {
       nim: 'sekum',
       nama: 'Sekretaris Umum HIMESBANG',
       bidangId: 'bph',
-      jabatanId: 'sekum',
+      jabatanId: 'ketua-umum',
       role: 'sekum',
       isAdmin: true,
       password: 'sekum2027',
@@ -830,7 +826,7 @@ export const initialData = {
       nim: 'personalia',
       nama: 'Divisi Personalia HIMESBANG',
       bidangId: 'personalia',
-      jabatanId: 'personalia',
+      jabatanId: 'staf',
       role: 'personalia',
       isAdmin: true,
       password: 'personalia2027',

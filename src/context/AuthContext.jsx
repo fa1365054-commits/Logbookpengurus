@@ -1324,10 +1324,15 @@ export function AuthProvider({ children }) {
     if (!hasActiveEvaluator) {
       return fail('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
     }
-    if (collection === 'bidang' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.bidangId))) {
+    const removedItemIds = new Set(
+      (collection === 'bidang' ? currentData.bidang : currentData.jabatan)
+        .filter((item) => !updatedItems.some((updatedItem) => updatedItem.id === item.id))
+        .map((item) => item.id),
+    );
+    if (collection === 'bidang' && nextData.members.some((member) => removedItemIds.has(member.bidangId))) {
       return fail('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
     }
-    if (collection === 'jabatan' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.jabatanId))) {
+    if (collection === 'jabatan' && nextData.members.some((member) => removedItemIds.has(member.jabatanId))) {
       return fail('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
     }
     if (!persist(nextData, { skipCloudSync: true })) {
