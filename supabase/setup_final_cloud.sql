@@ -120,13 +120,23 @@ alter table public.pengajuan_tukar_jadwal
 create table if not exists public.konfigurasi_piket (
   kunci text primary key,
   nilai jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  id text,
+  custom_divisions jsonb not null default '[]'::jsonb,
+  custom_positions jsonb not null default '[]'::jsonb,
+  jadwal_piket jsonb not null default '{}'::jsonb,
+  sekre_config jsonb not null default '{}'::jsonb
 );
 
 alter table public.konfigurasi_piket
   add column if not exists kunci text,
   add column if not exists nilai jsonb not null default '{}'::jsonb,
-  add column if not exists updated_at timestamptz not null default now();
+  add column if not exists updated_at timestamptz not null default now(),
+  add column if not exists id text,
+  add column if not exists custom_divisions jsonb not null default '[]'::jsonb,
+  add column if not exists custom_positions jsonb not null default '[]'::jsonb,
+  add column if not exists jadwal_piket jsonb not null default '{}'::jsonb,
+  add column if not exists sekre_config jsonb not null default '{}'::jsonb;
 
 create table if not exists public.himesbang_cloud_setup_state (
   setup_key text primary key,
@@ -175,6 +185,8 @@ $$;
 
 alter table public.logbook_piket alter column id set default gen_random_uuid();
 alter table public.pengajuan_tukar_jadwal alter column id set default gen_random_uuid();
+alter table public.konfigurasi_piket alter column id set default 'default';
+alter table public.konfigurasi_piket alter column id set not null;
 
 create unique index if not exists pengurus_accounts_username_key
   on public.pengurus_accounts (username);
@@ -188,6 +200,8 @@ create unique index if not exists pengurus_accounts_supabase_user_id_key
   where supabase_user_id is not null;
 create unique index if not exists konfigurasi_piket_kunci_key
   on public.konfigurasi_piket (kunci);
+create unique index if not exists konfigurasi_piket_id_unique
+  on public.konfigurasi_piket (id);
 create unique index if not exists logbook_piket_client_id_key
   on public.logbook_piket (client_id);
 create index if not exists logbook_piket_user_created_at_idx
@@ -305,7 +319,7 @@ begin
          coalesce((nilai ->> 'poinPerPiket')::integer, 5)
     into min_minutes, points_per_shift
     from public.konfigurasi_piket
-    where kunci = 'sekre_config';
+    where id = 'default';
   min_minutes := coalesce(min_minutes, 120);
   points_per_shift := coalesce(points_per_shift, 5);
 
@@ -344,7 +358,7 @@ grant select, insert, update, delete on public.konfigurasi_piket to authenticate
 drop policy if exists konfigurasi_piket_read_authenticated on public.konfigurasi_piket;
 create policy konfigurasi_piket_read_authenticated
   on public.konfigurasi_piket for select to authenticated
-  using (kunci in ('jadwal_piket', 'sekre_config'));
+  using (id = 'default');
 drop policy if exists konfigurasi_piket_admin_write on public.konfigurasi_piket;
 create policy konfigurasi_piket_admin_write
   on public.konfigurasi_piket for all to authenticated

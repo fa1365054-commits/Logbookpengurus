@@ -9,6 +9,11 @@ const PROFILE_COLUMNS = 'id,username,nim,nama,divisi,jabatan,role,is_admin,aktif
 const cleanDate = (value) => value ? new Date(value).toISOString() : null;
 const sameJson = (first, second) => JSON.stringify(first) === JSON.stringify(second);
 
+function getMasterItems(value, fallback) {
+  if (!Array.isArray(value)) return fallback;
+  return value.filter((item) => item && typeof item.id === 'string' && typeof item.nama === 'string');
+}
+
 export function mapProfile(profile, data) {
   const department = data.bidang.find((item) =>
     item.id === profile.bidangId || item.nama.toLocaleLowerCase('id-ID') === String(profile.divisi || '').toLocaleLowerCase('id-ID'));
@@ -127,11 +132,11 @@ async function getAccountRows(isAdmin) {
 
 export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
-  const [accounts, configs, entries, swapsResult] = await Promise.all([
+  const [accounts, configuration, entries, swapsResult] = await Promise.all([
     getAccountRows(isAdmin),
-    supabase.from(TABLE_CONFIG).select('kunci,nilai').then((result) => {
+    supabase.from(TABLE_CONFIG).select('*').eq('id', 'default').maybeSingle().then((result) => {
       if (result.error) throw result.error;
-      return result.data || [];
+      return result.data;
     }),
     supabase.from(TABLE_LOGS).select('*').order('created_at', { ascending: false }).then((result) => {
       if (result.error) throw result.error;
@@ -141,10 +146,12 @@ export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
   ]);
   if (swapsResult.error) throw swapsResult.error;
 
-  const members = accounts.map((profile) => mapProfile(profile, data));
-  const configMap = new Map(configs.map((item) => [item.kunci, item.nilai]));
-  const schedule = configMap.get('jadwal_piket');
-  const sekreConfig = configMap.get('sekre_config');
+  const bidang = getMasterItems(configuration?.custom_divisions, data.bidang);
+  const jabatan = getMasterItems(configuration?.custom_positions, data.jabatan);
+  const cloudData = { ...data, bidang, jabatan };
+  const members = accounts.map((profile) => mapProfile(profile, cloudData));
+  const schedule = configuration?.jadwal_piket;
+  const sekreConfig = configuration?.sekre_config;
   const logRows = entries.filter((row) => row.kategori === 'LOGBOOK').map(mapCloudLog);
   const piketRows = entries.filter((row) => row.kategori === 'PIKET').map(mapCloudLog);
   const swapRows = (swapsResult.data || []).map((row) => ({
@@ -165,6 +172,8 @@ export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
   }));
   return {
     ...data,
+    bidang,
+    jabatan,
     members,
     logs: logRows,
     piketReports: piketRows,
@@ -177,21 +186,23 @@ export async function fetchCloudSnapshot(data, currentMemberId, isAdmin) {
 export async function seedCloudConfiguration(data, isAdmin) {
   if (!supabase || !isAdmin) return;
   const { data: existing, error } = await supabase.from(TABLE_CONFIG)
-    .select('kunci')
-    .in('kunci', ['jadwal_piket', 'sekre_config']);
+    .select('id')
+    .eq('id', 'default')
+    .maybeSingle();
   if (error) throw error;
-  const keys = new Set((existing || []).map((row) => row.kunci));
-  const rows = [];
-  if (!keys.has('jadwal_piket')) {
-    rows.push({ kunci: 'jadwal_piket', nilai: data.jadwalPiket, updated_at: new Date().toISOString() });
-  }
-  if (!keys.has('sekre_config')) {
-    const { adminPin, ...safeConfig } = data.sekreConfig;
-    void adminPin;
-    rows.push({ kunci: 'sekre_config', nilai: safeConfig, updated_at: new Date().toISOString() });
-  }
-  if (!rows.length) return;
-  const { error: saveError } = await supabase.from(TABLE_CONFIG).upsert(rows, { onConflict: 'kunci' });
+  if (existing) return;
+  const { adminPin, ...safeConfig } = data.sekreConfig;
+  void adminPin;
+  const { error: saveError } = await supabase.from(TABLE_CONFIG).upsert({
+    id: 'default',
+    kunci: 'sekre_config',
+    nilai: safeConfig,
+    custom_divisions: data.bidang,
+    custom_positions: data.jabatan,
+    jadwal_piket: data.jadwalPiket,
+    sekre_config: safeConfig,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'id' });
   if (saveError) throw saveError;
 }
 
@@ -226,10 +237,24 @@ export async function syncChangedCloudData(previous, next, actor, isAdmin) {
   if (!supabase || !actor) return;
   const tasks = [];
   const beforeMembers = new Map(previous.members.map((member) => [member.id, member]));
-  const changedMembers = next.members.filter((member) => !isOfficialAdminAccount(member)
-    && !sameJson(beforeMembers.get(member.id), member));
-  if (changedMembers.length && isAdmin) {
+  const changedMembers = next.members.filter((member) => {
+    if (isOfficialAdminAccount(member)) return false;
+    const previousMember = beforeMembers.get(member.id);
+    const oldDivisionName = previous.bidang.find((item) => item.id === previousMember?.bidangId)?.nama;
+    const newDivisionName = next.bidang.find((item) => item.id === member.bidangId)?.nama;
+    const oldPositionName = previous.jabatan.find((item) => item.id === previousMember?.jabatanId)?.nama;
+    const newPositionName = next.jabatan.find((item) => item.id === member.jabatanId)?.nama;
+    return !sameJson(previousMember, member)
+      || oldDivisionName !== newDivisionName
+      || oldPositionName !== newPositionName;
+  });
+  const nextMemberIds = new Set(next.members.map((member) => member.id));
+  const deletedAccountIds = previous.members
+    .filter((member) => !nextMemberIds.has(member.id) && !isOfficialAdminAccount(member))
+    .map((member) => member.id);
+  if ((changedMembers.length || deletedAccountIds.length) && isAdmin) {
     tasks.push(callHimesbangAuth('sync-accounts', {
+      deleteAccountIds: deletedAccountIds,
       accounts: changedMembers.map((member) => {
         const department = next.bidang.find((item) => item.id === member.bidangId);
         const position = next.jabatan.find((item) => item.id === member.jabatanId);
@@ -243,23 +268,33 @@ export async function syncChangedCloudData(previous, next, actor, isAdmin) {
       }),
     }));
   }
+  const { adminPin, ...safeConfig } = next.sekreConfig;
+  void adminPin;
+  const configurationUpdate = {
+    id: 'default',
+    kunci: 'sekre_config',
+    nilai: safeConfig,
+    custom_divisions: next.bidang,
+    custom_positions: next.jabatan,
+    jadwal_piket: next.jadwalPiket,
+    sekre_config: safeConfig,
+    updated_at: new Date().toISOString(),
+  };
+  let configurationChanged = false;
   if (!sameJson(previous.jadwalPiket, next.jadwalPiket) && isAdmin) {
-    tasks.push(supabase.from(TABLE_CONFIG).upsert({
-      kunci: 'jadwal_piket',
-      nilai: next.jadwalPiket,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'kunci' }).then(({ error }) => {
-      if (error) throw error;
-    }));
+    configurationChanged = true;
+  }
+  if (!sameJson(previous.bidang, next.bidang) && isAdmin) {
+    configurationChanged = true;
+  }
+  if (!sameJson(previous.jabatan, next.jabatan) && isAdmin) {
+    configurationChanged = true;
   }
   if (!sameJson(previous.sekreConfig, next.sekreConfig) && isAdmin) {
-    const { adminPin, ...safeConfig } = next.sekreConfig;
-    void adminPin;
-    tasks.push(supabase.from(TABLE_CONFIG).upsert({
-      kunci: 'sekre_config',
-      nilai: safeConfig,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'kunci' }).then(({ error }) => {
+    configurationChanged = true;
+  }
+  if (configurationChanged) {
+    tasks.push(supabase.from(TABLE_CONFIG).upsert(configurationUpdate, { onConflict: 'id' }).then(({ error }) => {
       if (error) throw error;
     }));
   }

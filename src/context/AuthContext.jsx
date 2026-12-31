@@ -1256,20 +1256,24 @@ export function AuthProvider({ children }) {
     return { certificate };
   };
 
-  const replaceMasterData = (collection, items) => {
-    if (!isAdminEvaluator || !['bidang', 'jabatan', 'members'].includes(collection)) return false;
+  const replaceMasterData = async (collection, items) => {
+    const fail = (message) => {
+      setStorageError(message);
+      return { ok: false, cloudSynced: false, message };
+    };
+    if (!isAdminEvaluator || !['bidang', 'jabatan', 'members'].includes(collection)) {
+      return fail('Hanya evaluator yang dapat mengelola Master Data.');
+    }
     const currentData = dataRef.current;
     let updatedItems = items;
     if (collection === 'members') {
       const currentMembers = new Map(currentData.members.map((member) => [member.id, member]));
       if (items.some((member) => isOfficialAdminAccount(member) && !currentMembers.has(member.id))) {
-        setStorageError('Username sekum dan personalia dicadangkan untuk akun sistem resmi.');
-        return false;
+        return fail('Username sekum dan personalia dicadangkan untuk akun sistem resmi.');
       }
       if (items.some((member) => !isOfficialAdminAccount(member)
         && ['admin', 'sekum', 'personalia'].includes(normalizeName(member.role)))) {
-        setStorageError('Role akses Sekum dan Personalia hanya dapat dimiliki akun sistem resmi.');
-        return false;
+        return fail('Role akses Sekum dan Personalia hanya dapat dimiliki akun sistem resmi.');
       }
       updatedItems = items.map((item) => {
         const previous = currentMembers.get(item.id);
@@ -1294,18 +1298,15 @@ export function AuthProvider({ children }) {
         isOfficialAdminAccount(member) && !includedIds.has(member.id)));
       if (updatedItems.some((member) => !member.username
         || (!member.password && (!cloudAuthenticatedRef.current || !currentMembers.has(member.id))))) {
-        setStorageError('Setiap akun baru harus memiliki username dan password.');
-        return false;
+        return fail('Setiap akun baru harus memiliki username dan password.');
       }
       const usernames = updatedItems.map((member) => normalizeName(member.username));
       if (new Set(usernames).size !== usernames.length) {
-        setStorageError('Username harus unik.');
-        return false;
+        return fail('Username harus unik.');
       }
       if (currentData.logs.some((log) => !updatedItems.some((member) => member.id === log.memberId))
         || currentData.permohonanIzin.some((request) => !updatedItems.some((member) => member.id === request.memberId))) {
-        setStorageError('Pengurus dengan riwayat logbook atau izin tidak dapat dihapus. Ubah statusnya menjadi nonaktif.');
-        return false;
+        return fail('Pengurus dengan riwayat logbook atau izin tidak dapat dihapus. Ubah statusnya menjadi nonaktif.');
       }
     }
     const nextData = { ...currentData, [collection]: updatedItems };
@@ -1321,18 +1322,54 @@ export function AuthProvider({ children }) {
     }
     const hasActiveEvaluator = nextData.members.some((member) => hasEvaluatorAccess(member));
     if (!hasActiveEvaluator) {
-      setStorageError('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
-      return false;
+      return fail('Minimal satu pengurus aktif harus memiliki akses Personalia/Sekum.');
     }
     if (collection === 'bidang' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.bidangId))) {
-      setStorageError('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
-      return false;
+      return fail('Bidang yang masih digunakan pengurus tidak dapat dihapus.');
     }
     if (collection === 'jabatan' && nextData.members.some((member) => !updatedItems.some((item) => item.id === member.jabatanId))) {
-      setStorageError('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
-      return false;
+      return fail('Jabatan yang masih digunakan pengurus tidak dapat dihapus.');
     }
-    return persist(nextData);
+    if (!persist(nextData, { skipCloudSync: true })) {
+      return { ok: false, cloudSynced: false, message: 'Perubahan tidak tersimpan. Periksa ruang penyimpanan browser.' };
+    }
+    if (!supabase) {
+      return { ok: true, cloudSynced: false, message: 'Tersimpan di perangkat ini; Supabase Cloud belum dikonfigurasi.' };
+    }
+    if (!cloudAuthenticatedRef.current || !navigator.onLine) {
+      return {
+        ok: true,
+        cloudSynced: false,
+        message: !navigator.onLine
+          ? 'Tersimpan lokal, tetapi belum tersinkron ke cloud karena perangkat offline.'
+          : 'Tersimpan lokal, tetapi belum tersinkron ke cloud karena sesi Supabase belum aktif.',
+      };
+    }
+    setCloudStatus('syncing');
+    try {
+      await syncChangedCloudData(currentData, nextData, memberIdRef.current, isAdminRef.current);
+      const latestData = dataRef.current;
+      const sanitized = {
+        ...latestData,
+        members: latestData.members.map(({ password, ...member }) => member),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+      const cachedAccounts = JSON.parse(localStorage.getItem(ACCOUNTS_STORAGE_KEY) || '[]');
+      localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(
+        (Array.isArray(cachedAccounts) ? cachedAccounts : [])
+          .map(({ password, ...account }) => account),
+      ));
+      dataRef.current = sanitized;
+      setData(sanitized);
+      setCloudStatus('connected');
+      setStorageError('');
+      return { ok: true, cloudSynced: true, message: 'Berhasil disimpan dan tersinkron ke Supabase Cloud.' };
+    } catch (error) {
+      setCloudStatus('error');
+      const message = `Tersimpan lokal, tetapi sinkronisasi cloud gagal: ${error.message || 'periksa koneksi Supabase.'}`;
+      setStorageError(message);
+      return { ok: true, cloudSynced: false, message };
+    }
   };
 
   const generateMemberAccounts = (rawText) => {

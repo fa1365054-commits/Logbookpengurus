@@ -112,7 +112,9 @@ async function verifyPassword(password: string, stored: string) {
 
 function accountProfile(account: Record<string, unknown>) {
   const username = String(account.username || '').trim().toLowerCase();
-  const officialProfile = officialAdminProfiles[username];
+  const nim = String(account.nim || '').trim().toLowerCase();
+  const officialKey = officialAdminProfiles[username] ? username : nim;
+  const officialProfile = officialAdminProfiles[officialKey];
   const isOfficialAdmin = Boolean(officialProfile);
   return {
     id: account.id,
@@ -121,14 +123,16 @@ function accountProfile(account: Record<string, unknown>) {
     nama: officialProfile?.nama || account.nama,
     divisi: officialProfile?.divisi || account.divisi,
     jabatan: officialProfile?.jabatan || account.jabatan,
-    role: isOfficialAdmin ? username : 'pengurus',
+    role: isOfficialAdmin ? officialKey : 'pengurus',
     is_admin: isOfficialAdmin,
-    aktif: account.aktif,
+    aktif: isOfficialAdmin || account.aktif,
   };
 }
 
 function isOfficialAdminAccount(account: Record<string, unknown>) {
-  return Boolean(officialAdminProfiles[String(account.username || '').trim().toLowerCase()]);
+  const username = String(account.username || '').trim().toLowerCase();
+  const nim = String(account.nim || '').trim().toLowerCase();
+  return Boolean(officialAdminProfiles[username] || officialAdminProfiles[nim]);
 }
 
 async function findAccount(identifier: string) {
@@ -148,9 +152,34 @@ async function findAccount(identifier: string) {
 }
 
 async function authenticateAccount(identifier: string, password: string) {
-  const account = await findAccount(identifier);
-  if (!account || !account.aktif || !password) return null;
+  let account = await findAccount(identifier);
+  if (!account || !password) return null;
   const isOfficialAdmin = isOfficialAdminAccount(account);
+  if (isOfficialAdmin) {
+    const officialKey = officialAdminProfiles[String(account.username || '').trim().toLowerCase()]
+      ? String(account.username).trim().toLowerCase()
+      : String(account.nim || '').trim().toLowerCase();
+    const officialProfile = officialAdminProfiles[officialKey];
+    const { error } = await getAdminClient().from('pengurus_accounts')
+      .update({
+        role: officialKey,
+        is_admin: true,
+        divisi: officialProfile.divisi,
+        jabatan: officialProfile.jabatan,
+        aktif: true,
+      })
+      .eq('id', account.id);
+    if (error) throw error;
+    account = {
+      ...account,
+      role: officialKey,
+      is_admin: true,
+      divisi: officialProfile.divisi,
+      jabatan: officialProfile.jabatan,
+      aktif: true,
+    };
+  }
+  if (!account.aktif) return null;
   const passwordMatches = await verifyPassword(password, String(account.password || ''))
     || (isOfficialAdmin && String(account.password || '') === password);
   if (!passwordMatches) return null;
@@ -165,7 +194,7 @@ async function authenticateAccount(identifier: string, password: string) {
     divisi: profile.divisi,
     jabatan: profile.jabatan,
     himesbang_role: profile.role,
-    is_himesbang_admin: profile.is_admin,
+    is_himesbang_admin: isOfficialAdmin || profile.is_admin,
   };
   const syncAuthUser = async (userId: string) => {
     const { error } = await getAdminClient().auth.admin.updateUserById(userId, {
@@ -322,7 +351,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
     const nama = String(account.nama || '').trim();
     if (!id || !username || !nama) return response({ error: 'ID, username, dan nama akun wajib diisi.' }, 400);
     const { data: existing, error: existingError } = await getAdminClient().from('pengurus_accounts')
-      .select('id, username')
+      .select('id, username, nim, password')
       .eq('id', id)
       .maybeSingle();
     if (existingError) return response({ error: existingError.message }, 500);
@@ -349,6 +378,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
       row.password = await hashPassword(account.password);
     } else {
       if (!existing) return response({ error: `Password awal wajib diisi untuk akun ${username}.` }, 400);
+      row.password = existing.password;
     }
     rows.push(row);
   }
@@ -356,7 +386,27 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
     const { error } = await getAdminClient().from('pengurus_accounts').upsert(rows, { onConflict: 'id' });
     if (error) return response({ error: error.message }, 500);
   }
-  return response({ status: 'saved', count: rows.length, protectedSkipped });
+  const deleteIds = Array.isArray(body.deleteAccountIds)
+    ? [...new Set(body.deleteAccountIds.map((id) => String(id || '').trim()).filter(Boolean))]
+    : [];
+  let deletedCount = 0;
+  if (deleteIds.length) {
+    const { data: targets, error: targetError } = await getAdminClient().from('pengurus_accounts')
+      .select('id, username, nim')
+      .in('id', deleteIds);
+    if (targetError) return response({ error: targetError.message }, 500);
+    const safeIds = (targets || [])
+      .filter((target) => !isOfficialAdminAccount(target))
+      .map((target) => target.id);
+    if (safeIds.length) {
+      const { error, count } = await getAdminClient().from('pengurus_accounts')
+        .delete({ count: 'exact' })
+        .in('id', safeIds);
+      if (error) return response({ error: error.message }, 500);
+      deletedCount = count || 0;
+    }
+  }
+  return response({ status: 'saved', count: rows.length, deletedCount, protectedSkipped });
 }
 
 async function listAccounts(request: Request) {

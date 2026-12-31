@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Database, FileUp, KeyRound, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import { Database, FileUp, KeyRound, LoaderCircle, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
 import { isOfficialAdminAccount } from '../data/initialData';
 
@@ -16,6 +16,7 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
   const [kind, setKind] = useState(initialKind);
   const [draft, setDraft] = useState(null);
   const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
   const items = kind === 'members' ? members : kind === 'bidang' ? bidang : jabatan;
   const blankMember = () => ({
     id: '',
@@ -36,7 +37,7 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     setMessage('');
   };
 
-  const save = (event) => {
+  const save = async (event) => {
     event.preventDefault();
     const nama = currentDraft.nama.trim();
     if (!nama) {
@@ -92,9 +93,13 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     const next = currentDraft.id
       ? items.map((existing) => existing.id === currentDraft.id ? item : existing)
       : [...items, item];
-    if (replaceMasterData(kind, next)) {
-      setDraft(null);
-      setMessage(`${kindNames[kind]} berhasil disimpan.`);
+    setSaving(true);
+    try {
+      const result = await replaceMasterData(kind, next);
+      setMessage(result.message);
+      if (result.ok) setDraft(null);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -108,7 +113,7 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const remove = (item) => {
+  const remove = async (item) => {
     if (kind === 'members' && isOfficialAdminAccount(item)) {
       setMessage('Akun Sistem Terkunci dan tidak dapat dihapus.');
       return;
@@ -119,9 +124,13 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
     }
     if (!window.confirm(`Hapus ${kindNames[kind].toLowerCase()} "${item.nama}"?`)) return;
     const next = items.filter((existing) => existing.id !== item.id);
-    if (replaceMasterData(kind, next)) {
-      setDraft(null);
-      setMessage(`${kindNames[kind]} berhasil dihapus.`);
+    setSaving(true);
+    try {
+      const result = await replaceMasterData(kind, next);
+      setMessage(result.message);
+      if (result.ok) setDraft(null);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -185,11 +194,13 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
         setMessage(`Tidak ada baris valid untuk diimpor.${skipped.length ? ` Baris dilewati: ${skipped.join(', ')}.` : ''}`);
         return;
       }
-      if (replaceMasterData('members', [...members, ...imported])) {
-        setMessage(`${imported.length} pengurus diimpor.${skipped.length ? ` Baris dilewati: ${skipped.join(', ')}.` : ''}`);
-      }
+      setSaving(true);
+      const result = await replaceMasterData('members', [...members, ...imported]);
+      setMessage(`${result.message}${skipped.length ? ` Baris dilewati: ${skipped.join(', ')}.` : ''}`);
     } catch (error) {
       setMessage(`CSV tidak dapat dibaca: ${error.message}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -227,8 +238,8 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
             <p className="text-xs leading-5 text-slate-400">Akun nonaktif tidak dapat login dan tidak muncul sebagai pengurus aktif. Riwayat tetap tersimpan.</p>
           </>}
 
-          <div className="flex gap-2"><button className="btn primary grow"><Save size={16} />Simpan</button>{currentDraft.id && <button type="button" className="btn ghost" onClick={() => setDraft(null)}>Batal</button>}</div>
-          {message && <p role="status" className="text-sm font-semibold text-sky-800">{message}</p>}
+          <div className="flex gap-2"><button disabled={saving} className="btn primary grow disabled:cursor-wait disabled:opacity-60">{saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}{saving ? 'Menyimpan…' : 'Simpan'}</button>{currentDraft.id && <button type="button" className="btn ghost" disabled={saving} onClick={() => setDraft(null)}>Batal</button>}</div>
+          {message && <p role="status" className={`text-sm font-semibold ${/gagal|belum tersinkron|belum tersimpan/i.test(message) ? 'text-rose-700' : 'text-sky-800'}`}>{message}</p>}
           {storageError && <p role="alert" className="text-sm text-rose-700">{storageError}</p>}
         </form>
 
@@ -250,8 +261,8 @@ export default function MasterDataPage({ initialKind = 'members', embedded = fal
                   {lockedSystemAccount
                     ? <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Ubah password ${item.nama}`} onClick={() => changeSystemPassword(item)}><KeyRound size={15} /><span className="hidden sm:inline">Ubah Password</span></button>
                     : <>
-                      <button className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
-                      <button className="btn border border-rose-200 bg-white !min-h-9 !px-2.5 !py-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
+                      <button disabled={saving} className="btn ghost !min-h-9 !px-2.5 !py-1.5" aria-label={`Edit ${item.nama}`} onClick={() => edit(item)}><Pencil size={15} /></button>
+                      <button disabled={saving} className="btn border border-rose-200 bg-white !min-h-9 !px-2.5 !py-1.5 text-rose-700 hover:bg-rose-50" aria-label={`Hapus ${item.nama}`} onClick={() => remove(item)}><Trash2 size={15} /></button>
                     </>}
                 </li>;
               })}
