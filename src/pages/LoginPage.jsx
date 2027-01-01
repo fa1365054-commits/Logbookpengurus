@@ -50,7 +50,7 @@ export default function LoginPage() {
           <p className="mt-5 max-w-lg text-base leading-7 text-slate-300">Dokumentasikan setiap agenda, program kerja, dan piket sekretariat pengurus <span className="font-semibold text-white">HIMESBANG FEB Unsoed</span> dengan bukti foto, waktu, serta lokasi. Seluruh evaluasi dan verifikasi keaktifan dikelola secara objektif oleh Personalia dan Sekretaris Umum.</p>
         </div>
         <div className="relative">
-          <p className="text-xs text-slate-300">Logbook &amp; Evaluasi Keaktifan Pengurus HIMESBANG</p>
+          <p className="text-xs text-slate-300">Sistem Informasi HIMESBANG</p>
           <p className="mt-3 border-t border-slate-800/80 pt-3 text-xs text-slate-400">Developed by HIMESBANG • FEB Universitas Jenderal Soedirman</p>
         </div>
       </section>

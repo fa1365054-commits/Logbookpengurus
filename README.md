@@ -1,4 +1,4 @@
-# Logbook & Piket Pengurus | HIMESBANG FEB Unsoed
+# Sistem Informasi HIMESBANG | FEB Unsoed
 
 Aplikasi React + Vite + Tailwind CSS HIMESBANG FEB Unsoed untuk pengisian logbook kegiatan, verifikasi bukti, evaluasi keaktifan, dan pengelolaan master data.
 

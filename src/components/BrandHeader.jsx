@@ -21,7 +21,7 @@ export default function BrandHeader({ className = '' }) {
         <LogoSlot src="/logo-unsoed.png" alt="Logo Universitas Jenderal Soedirman" sizeClass="size-8 sm:size-9" />
       </div>
       <div className="min-w-0 leading-tight">
-        <h1 className="text-base font-extrabold tracking-wide text-white sm:text-lg">{ORG_CONFIG.singkatan}</h1>
+        <h1 className="text-base font-extrabold tracking-wide text-white sm:text-lg">Sistem Informasi HIMESBANG</h1>
         <p className="mt-0.5 text-[10px] font-semibold leading-snug text-slate-100 sm:text-xs">{ORG_CONFIG.namaLengkap}</p>
         <p className="mt-0.5 text-[9px] leading-snug text-sky-300 sm:text-[11px]">{ORG_CONFIG.fakultas} · {ORG_CONFIG.universitas}</p>
       </div>

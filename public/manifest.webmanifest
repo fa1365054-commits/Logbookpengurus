@@ -1,6 +1,6 @@
 {
-  "name": "Portal Pengurus HIMESBANG FEB Unsoed",
-  "short_name": "HIMESBANG",
+  "name": "Sistem Informasi HIMESBANG FEB Unsoed",
+  "short_name": "SI HIMESBANG",
   "description": "Portal logbook kegiatan, jadwal dan presensi piket pengurus HIMESBANG FEB Unsoed.",
   "start_url": "/",
   "scope": "/",
