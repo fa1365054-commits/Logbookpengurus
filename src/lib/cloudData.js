@@ -4,7 +4,7 @@ import { getSystemAccessRole, initialData, isOfficialAdminAccount } from '../dat
 const TABLE_LOGS = 'logbook_piket';
 const TABLE_CONFIG = 'konfigurasi_piket';
 const TABLE_SWAPS = 'pengajuan_tukar_jadwal';
-const PROFILE_COLUMNS = 'id,username,nim,nama,divisi,jabatan,role,is_admin,aktif';
+const PROFILE_COLUMNS = 'id,username,nim,nama,divisi,jabatan,role,is_admin,aktif,avatar_url';
 
 const cleanDate = (value) => value ? new Date(value).toISOString() : null;
 const sameJson = (first, second) => JSON.stringify(first) === JSON.stringify(second);
@@ -72,6 +72,7 @@ export function mapProfile(profile, data) {
     bidangId: department?.id || profile.bidangId || 'bph',
     jabatanId: position?.id || profile.jabatanId || 'staf',
     aktif: profile.aktif !== false,
+    avatarUrl: profile.avatar_url || profile.avatarUrl || '',
     role: getSystemAccessRole(profile),
     isAdmin: isOfficialAdminAccount(profile),
   };

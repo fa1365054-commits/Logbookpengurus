@@ -4,6 +4,7 @@ import {
   HelpCircle, MapPin, Users,
 } from 'lucide-react';
 import ScrollReveal from '../components/ScrollReveal';
+import ProfileAvatar from '../components/ProfileAvatar';
 import { useLogbook } from '../context/AuthContext';
 import { getKoordinatSekretariat, HARI_PIKET, SESI_PIKET_OPTIONS } from '../data/initialData';
 import { loadArsipDokumen } from '../lib/data';
@@ -18,13 +19,6 @@ const getNextWorkday = (date) => {
   while (next.getDay() === 0 || next.getDay() === 6);
   return next;
 };
-const initials = (name) => String(name || 'P')
-  .trim()
-  .split(/\s+/)
-  .slice(0, 2)
-  .map((word) => word.charAt(0))
-  .join('')
-  .toLocaleUpperCase('id-ID');
 const relativeLogTime = (timestamp) => {
   const date = new Date(timestamp);
   const now = new Date();
@@ -203,7 +197,7 @@ export default function DashboardPage({ onNavigate }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button type="button" aria-label="Buka Panduan Pengurus" title="Panduan Pengurus" className="grid size-11 place-items-center rounded-xl border border-slate-200 bg-white text-[#1E3A8A] shadow-sm hover:bg-blue-50" onClick={() => onNavigate('Panduan')}><HelpCircle size={19} /></button>
-            <button type="button" aria-label="Buka menu Profil" title="Profil Pengurus" className="grid size-11 place-items-center rounded-full bg-[#1E3A8A] text-sm font-extrabold text-white shadow-sm" onClick={() => onNavigate('Profil')}><span aria-hidden="true">{initials(user.nama)}</span></button>
+            <button type="button" aria-label="Buka Profil Pengurus" title="Profil Pengurus" className="grid size-11 place-items-center rounded-full" onClick={() => onNavigate('Profil')}><ProfileAvatar name={user.nama} avatarUrl={user.avatarUrl} className="size-11 text-sm" /></button>
           </div>
         </section>
       </ScrollReveal>

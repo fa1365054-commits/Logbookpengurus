@@ -17,6 +17,7 @@ create table if not exists public.pengurus_accounts (
   aktif boolean not null default true,
   password text,
   supabase_user_id uuid unique,
+  avatar_url text,
   created_at timestamptz not null default now()
 );
 
@@ -31,6 +32,7 @@ alter table public.pengurus_accounts
   add column if not exists aktif boolean not null default true,
   add column if not exists password text,
   add column if not exists supabase_user_id uuid,
+  add column if not exists avatar_url text,
   add column if not exists created_at timestamptz not null default now();
 
 create table if not exists public.logbook_piket (
@@ -250,7 +252,7 @@ alter table public.pengajuan_tukar_jadwal enable row level security;
 alter table public.konfigurasi_piket enable row level security;
 
 revoke all on public.pengurus_accounts from anon, authenticated;
-grant select (id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, created_at)
+grant select (id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, avatar_url, created_at)
   on public.pengurus_accounts to authenticated;
 drop policy if exists pengurus_accounts_read_profiles on public.pengurus_accounts;
 drop policy if exists pengurus_accounts_read_self_or_admin on public.pengurus_accounts;
@@ -395,6 +397,16 @@ create policy pengajuan_tukar_admin_delete
 insert into storage.buckets (id, name, public)
 values ('bukti-piket', 'bukti-piket', true)
 on conflict (id) do update set public = true;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 81920, array['image/jpeg'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 81920,
+      allowed_mime_types = array['image/jpeg'];
+drop policy if exists avatars_owner_read on storage.objects;
+create policy avatars_owner_read
+  on storage.objects for select to authenticated
+  using (bucket_id = 'avatars' and owner_id = auth.uid()::text);
 drop policy if exists bukti_piket_authenticated_upload on storage.objects;
 create policy bukti_piket_authenticated_upload
   on storage.objects for insert to authenticated
@@ -403,6 +415,19 @@ drop policy if exists bukti_piket_owner_delete on storage.objects;
 create policy bukti_piket_owner_delete
   on storage.objects for delete to authenticated
   using (bucket_id = 'bukti-piket' and owner_id = auth.uid()::text);
+drop policy if exists avatars_owner_upload on storage.objects;
+create policy avatars_owner_upload
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'avatars' and owner_id = auth.uid()::text);
+drop policy if exists avatars_owner_update on storage.objects;
+create policy avatars_owner_update
+  on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and owner_id = auth.uid()::text)
+  with check (bucket_id = 'avatars' and owner_id = auth.uid()::text);
+drop policy if exists avatars_owner_delete on storage.objects;
+create policy avatars_owner_delete
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and owner_id = auth.uid()::text);
 
 do $$
 begin

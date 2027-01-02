@@ -16,6 +16,7 @@ import InstallAppButton from './components/InstallAppButton';
 import ArsipDokumenPage from './pages/ArsipDokumenPage';
 import PanduanPengurusPage from './pages/PanduanPengurusPage';
 import DashboardPage from './pages/DashboardPage';
+import ProfilePage from './pages/ProfilePage';
 
 const staffTabs = [
   ['Beranda', Home, DashboardPage],
@@ -24,6 +25,7 @@ const staffTabs = [
   ['Jadwal Piket', CalendarRange, PiketPlanningPage],
   ['Arsip & SOP', BookOpen, ArsipDokumenPage],
   ['Panduan', HelpCircle, PanduanPengurusPage],
+  ['Profil', User, ProfilePage],
 ];
 const evaluatorTabs = [
   ['Beranda', Home, DashboardPage],
@@ -34,6 +36,7 @@ const evaluatorTabs = [
   ['Master Data', Database, MasterDataPage],
   ['Arsip & SOP', BookOpen, ArsipDokumenPage],
   ['Panduan', HelpCircle, PanduanPengurusPage],
+  ['Profil', User, ProfilePage],
 ];
 function ProtectedDashboard({ unlocked, onUnlock, onLock, onGoToGuide }) {
   const { sekreConfig } = useLogbook();
@@ -73,10 +76,6 @@ function Application() {
     logout();
   };
   const navigate = (nextTab) => {
-    if (nextTab === 'Profil') {
-      setProfileMenuOpen(true);
-      return;
-    }
     setProfileMenuOpen(false);
     setTab(nextTab);
   };
@@ -114,7 +113,7 @@ function Application() {
             {cloudStatus === 'syncing' && <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-300/30 bg-sky-400/10 px-2 py-1 text-[10px] font-bold text-sky-100"><Database size={13} />Menyinkronkan Cloud</span>}
           </div>
           <nav aria-label="Navigasi desktop" className="mt-3 hidden min-w-0 flex-wrap items-center gap-1 md:flex">
-            {tabs.map(([name, Icon]) => <button key={name} onClick={() => setTab(name)} aria-current={currentTab[0] === name ? 'page' : undefined}
+            {tabs.filter(([name]) => name !== 'Profil').map(([name, Icon]) => <button key={name} onClick={() => setTab(name)} aria-current={currentTab[0] === name ? 'page' : undefined}
               className={`flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-semibold transition ${currentTab[0] === name ? 'bg-white text-[#0F294A] shadow-sm' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}><Icon size={16} />{name}</button>)}
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <button className="btn !min-h-11 !px-3 !py-2 text-xs text-blue-100 hover:bg-white/10" onClick={() => setPasswordOpen(true)}><KeyRound size={15} />Ubah Password</button>
@@ -124,7 +123,7 @@ function Application() {
         </div>
       </header>
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-5 sm:px-6 sm:py-7 md:px-8">
-        <div className="mb-5 hidden md:block"><p className="text-sm font-semibold text-sky-700">Ruang kerja / {currentTab[0]}</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">{currentTab[0] === 'Beranda' ? 'Ringkasan aktivitas pengurus' : currentTab[0] === 'Logbook' ? 'Catat kegiatan pengurus' : currentTab[0] === 'Dashboard' ? 'Monitoring, verifikasi & evaluasi' : currentTab[0] === 'Absen Piket' ? 'Absensi dan bukti piket sekretariat' : currentTab[0] === 'Jadwal Piket' ? 'Jadwal, penugasan & pertukaran piket' : currentTab[0] === 'Arsip & SOP' ? 'Pusat arsip dokumen organisasi' : currentTab[0] === 'Panduan' ? 'Panduan orientasi pengurus' : 'Kelola data organisasi'}</h2></div>
+        <div className="mb-5 hidden md:block"><p className="text-sm font-semibold text-sky-700">Ruang kerja / {currentTab[0]}</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">{currentTab[0] === 'Beranda' ? 'Ringkasan aktivitas pengurus' : currentTab[0] === 'Logbook' ? 'Catat kegiatan pengurus' : currentTab[0] === 'Dashboard' ? 'Monitoring, verifikasi & evaluasi' : currentTab[0] === 'Absen Piket' ? 'Absensi dan bukti piket sekretariat' : currentTab[0] === 'Jadwal Piket' ? 'Jadwal, penugasan & pertukaran piket' : currentTab[0] === 'Arsip & SOP' ? 'Pusat arsip dokumen organisasi' : currentTab[0] === 'Panduan' ? 'Panduan orientasi pengurus' : currentTab[0] === 'Profil' ? 'Kelola foto profil pengurus' : 'Kelola data organisasi'}</h2></div>
         {currentTab[0] !== 'Beranda' && <div className="mb-5"><OnDutyPiketWidget onBukaTabPiket={() => navigate('Absen Piket')} /></div>}
         {Page === AdminDashboardPage
           ? <ProtectedDashboard key={`${user.id}-${currentTab[0]}-${gateRevision}`} unlocked={dashboardUnlocked} onUnlock={unlockDashboard} onLock={lockDashboard} onGoToGuide={() => navigate('Panduan')} />
@@ -137,6 +136,7 @@ function Application() {
       {profileMenuOpen && <div className="fixed right-3 z-50 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl md:hidden" style={{ bottom: 'calc(4.75rem + env(safe-area-inset-bottom))' }} role="menu" aria-label="Menu Profil">
         <div className="border-b border-slate-100 px-3 py-2"><p className="truncate text-sm font-extrabold text-slate-900">{user.nama}</p><p className="text-xs text-slate-500">{user.jabatan} · {user.bidang}</p></div>
         {[
+          ['Profil', User],
           ['Panduan', HelpCircle],
           ['Jadwal Piket', CalendarRange],
           ...(isAdminEvaluator ? [['Dashboard', BarChart3], ['Master Data', Database]] : []),

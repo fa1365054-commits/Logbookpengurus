@@ -19,6 +19,8 @@ import {
   fetchCloudSnapshot, mapProfile, seedCloudConfiguration, syncChangedCloudData,
   upsertCloudLog, uploadEvidenceIfOnline,
 } from '../lib/cloudData';
+import { clearProfileAvatar, saveProfileAvatar } from '../lib/data';
+import { estimateDataUrlBytes, readFileAsDataUrl } from '../lib/imageCompressor';
 
 const STORAGE_KEY = APP_DATA_STORAGE_KEY;
 const LEGACY_KEY = 'logbook-v1';
@@ -398,9 +400,19 @@ export function AuthProvider({ children }) {
         await seedCloudConfiguration(dataRef.current, admin);
         const snapshot = await fetchCloudSnapshot(dataRef.current, accountId, admin);
         const member = mapProfile(profile, snapshot);
+        const cloudMember = snapshot.members.find((item) => item.id === member.id);
+        const localMember = dataRef.current.members.find((item) => item.id === member.id);
+        const retainLocalAvatar = localMember?.avatarSyncPending === true;
         snapshot.members = [
           ...snapshot.members.filter((item) => item.id !== member.id),
-          { ...snapshot.members.find((item) => item.id === member.id), ...member },
+          {
+            ...cloudMember,
+            ...member,
+            avatarUrl: retainLocalAvatar
+              ? localMember.avatarUrl || ''
+              : cloudMember?.avatarUrl || member.avatarUrl,
+            avatarSyncPending: retainLocalAvatar,
+          },
         ];
         if (!active) return;
         if (!replaceWithCloudSnapshot(snapshot)) {
@@ -539,6 +551,19 @@ export function AuthProvider({ children }) {
 
   const replaceWithCloudSnapshot = (snapshot) => {
     try {
+      const localPendingAvatars = new Map(dataRef.current.members
+        .filter((member) => member.avatarSyncPending === true)
+        .map((member) => [member.id, member]));
+      snapshot.members = snapshot.members.map((member) => {
+        const localMember = localPendingAvatars.get(member.id);
+        return localMember
+          ? {
+            ...member,
+            avatarUrl: localMember.avatarUrl || '',
+            avatarSyncPending: true,
+          }
+          : member;
+      });
       localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
       localStorage.setItem(ACCOUNTS_STORAGE_KEY, JSON.stringify(snapshot.members.map((member) => ({
         id: member.id,
@@ -562,6 +587,82 @@ export function AuthProvider({ children }) {
     }
   };
 
+  const updateOwnAvatar = async (file) => {
+    const account = dataRef.current.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+    if (!file || file.type !== 'image/jpeg' || file.size > 80 * 1024) {
+      return { status: 'error', message: 'Foto profil harus berupa JPEG persegi berukuran maksimal 80 KB.' };
+    }
+
+    let avatarUrl;
+    let avatarSyncPending = true;
+    let message = '';
+    try {
+      avatarUrl = await readFileAsDataUrl(file);
+      if (estimateDataUrlBytes(avatarUrl) > 80 * 1024) {
+        return { status: 'error', message: 'Ukuran foto profil melebihi batas 80 KB.' };
+      }
+      if (cloudAuthenticatedRef.current && navigator.onLine) {
+        try {
+          const result = await saveProfileAvatar(file, account.id);
+          avatarUrl = result.avatarUrl;
+          avatarSyncPending = result.source === 'local';
+          if (result.source === 'local') message = 'Foto disimpan di perangkat ini; cloud belum tersedia.';
+          if (result.warning) message = result.warning;
+        } catch (error) {
+          message = `Foto disimpan di perangkat ini, tetapi sinkronisasi cloud gagal: ${error.message || 'coba lagi saat koneksi tersedia.'}`;
+        }
+      } else {
+        message = 'Foto disimpan di perangkat ini; unggah kembali saat online untuk menyinkronkannya.';
+      }
+
+      const currentData = dataRef.current;
+      const nextData = {
+        ...currentData,
+        members: currentData.members.map((member) => (
+          member.id === account.id ? { ...member, avatarUrl, avatarSyncPending } : member
+        )),
+      };
+      if (!persist(nextData, { skipCloudSync: true })) {
+        return { status: 'error', message: 'Foto tidak dapat disimpan. Periksa ruang penyimpanan browser.' };
+      }
+      return { status: 'saved', avatarUrl, message };
+    } catch (error) {
+      return { status: 'error', message: error.message || 'Foto profil gagal diproses.' };
+    }
+  };
+
+  const removeOwnAvatar = async () => {
+    const account = dataRef.current.members.find((member) => member.id === memberId && member.aktif);
+    if (!account) return { status: 'error', message: 'Sesi akun tidak aktif.' };
+
+    let message = '';
+    let avatarSyncPending = true;
+    if (cloudAuthenticatedRef.current && navigator.onLine) {
+      try {
+        const result = await clearProfileAvatar(account.id);
+        avatarSyncPending = result.source === 'local';
+        message = result.warning || '';
+      } catch (error) {
+        message = `Foto dihapus di perangkat ini, tetapi sinkronisasi cloud gagal: ${error.message || 'coba lagi saat koneksi tersedia.'}`;
+      }
+    } else {
+      message = 'Foto dihapus di perangkat ini; perubahan cloud memerlukan koneksi internet.';
+    }
+
+    const currentData = dataRef.current;
+    const nextData = {
+      ...currentData,
+      members: currentData.members.map((member) => (
+        member.id === account.id ? { ...member, avatarUrl: '', avatarSyncPending } : member
+      )),
+    };
+    if (!persist(nextData, { skipCloudSync: true })) {
+      return { status: 'error', message: 'Foto tidak dapat dihapus. Periksa ruang penyimpanan browser.' };
+    }
+    return { status: 'saved', message };
+  };
+
   const login = async (username, password, tetapMasuk = true) => {
     if (navigator.onLine && !isSupabaseConfigured) {
       const error = new Error('Login cloud tidak dapat dijalankan: VITE_SUPABASE_URL atau VITE_SUPABASE_ANON_KEY belum dikonfigurasi.');
@@ -577,9 +678,19 @@ export function AuthProvider({ children }) {
         await seedCloudConfiguration(initialData, admin);
         const cloudSnapshot = await fetchCloudSnapshot(initialData, profile.id, admin);
         const profileMember = mapProfile(profile, cloudSnapshot);
+        const cloudMember = cloudSnapshot.members.find((member) => member.id === profileMember.id);
+        const localMember = dataRef.current.members.find((member) => member.id === profileMember.id);
+        const retainLocalAvatar = localMember?.avatarSyncPending === true;
         cloudSnapshot.members = [
           ...cloudSnapshot.members.filter((member) => member.id !== profileMember.id),
-          { ...cloudSnapshot.members.find((member) => member.id === profileMember.id), ...profileMember },
+          {
+            ...cloudMember,
+            ...profileMember,
+            avatarUrl: retainLocalAvatar
+              ? localMember.avatarUrl || ''
+              : cloudMember?.avatarUrl || profileMember.avatarUrl,
+            avatarSyncPending: retainLocalAvatar,
+          },
         ];
         if (!replaceWithCloudSnapshot(cloudSnapshot)) {
           await supabase.auth.signOut();
@@ -1555,6 +1666,8 @@ export function AuthProvider({ children }) {
     cloudStatus,
     login,
     logout,
+    updateOwnAvatar,
+    removeOwnAvatar,
     storageError,
   }), [user, isAdminEvaluator, cloudStatus, storageError]);
 

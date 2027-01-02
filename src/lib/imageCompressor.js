@@ -43,6 +43,47 @@ function toJpgFile(blob, originalName) {
   return Object.assign(blob, { name: fileName });
 }
 
+export async function compressProfileImage(file) {
+  if (!file || !String(file.type || '').toLowerCase().startsWith('image/')) {
+    throw new Error('Pilih file gambar untuk foto profil.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(objectUrl);
+    const sourceWidth = image.naturalWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.height;
+    if (!sourceWidth || !sourceHeight) throw new Error('Ukuran gambar tidak valid.');
+
+    const side = Math.min(sourceWidth, sourceHeight);
+    const targetSide = Math.min(400, side);
+    const sourceX = (sourceWidth - side) / 2;
+    const sourceY = (sourceHeight - side) / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSide;
+    canvas.height = targetSide;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Browser tidak dapat memproses gambar profil.');
+
+    context.fillStyle = '#FFFFFF';
+    context.fillRect(0, 0, targetSide, targetSide);
+    context.drawImage(image, sourceX, sourceY, side, side, 0, 0, targetSide, targetSide);
+
+    let resultBlob = await canvasToBlob(canvas, 'image/jpeg', 0.8);
+    for (const quality of [0.72, 0.64, 0.56]) {
+      if (resultBlob.size <= 80 * 1024) break;
+      const smallerBlob = await canvasToBlob(canvas, 'image/jpeg', quality);
+      if (smallerBlob.size < resultBlob.size) resultBlob = smallerBlob;
+    }
+    if (resultBlob.size > 80 * 1024) {
+      throw new Error('Ukuran foto masih terlalu besar. Pilih gambar lain.');
+    }
+    return toJpgFile(resultBlob, file.name || 'foto-profil.jpg');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function formatFileSize(bytes) {
   const value = Number(bytes) || 0;
   if (value < 1024) return `${value} B`;

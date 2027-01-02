@@ -20,8 +20,8 @@ Untuk memakai akun dan data cloud, isi `.env.local` dan environment Vercel denga
 
 Sebelum mengaktifkan koneksi:
 
-1. Terapkan `supabase/migrations/20261226000000_himesbang_cloud_security.sql`, lalu `supabase/migrations/20261231000000_konfigurasi_piket_single_row.sql` melalui SQL Editor Supabase. Migration pertama mengaktifkan RLS dan memastikan `id` pada tabel logbook dan pengajuan tukar jadwal bertipe UUID. ID lama yang bukan UUID valid atau memiliki foreign key penghalang akan membuat migration berhenti; backup dan migrasikan relasi tersebut terlebih dahulu. Migration kedua menggabungkan konfigurasi ke satu baris `konfigurasi_piket` dengan `id = 'default'`.
-2. Buat bucket Storage bernama `bukti-piket` dan tandai sebagai public agar bukti memiliki URL publik.
+1. Terapkan `supabase/migrations/20261226000000_himesbang_cloud_security.sql`, `supabase/migrations/20261231000000_konfigurasi_piket_single_row.sql`, lalu `supabase/migrations/20270101000000_profile_avatars.sql` melalui SQL Editor Supabase. Migration pertama mengaktifkan RLS dan memastikan `id` pada tabel logbook dan pengajuan tukar jadwal bertipe UUID. ID lama yang bukan UUID valid atau memiliki foreign key penghalang akan membuat migration berhenti; backup dan migrasikan relasi tersebut terlebih dahulu. Migration kedua menggabungkan konfigurasi ke satu baris `konfigurasi_piket` dengan `id = 'default'`. Migration ketiga menambahkan URL avatar serta bucket `avatars` dan kebijakan upload milik pengguna.
+2. Buat bucket Storage bernama `bukti-piket` dan tandai sebagai public agar bukti memiliki URL publik. Bucket `avatars` disiapkan oleh migration profil dan juga bersifat public.
 3. Deploy Edge Function `himesbang-auth` dari `supabase/functions/himesbang-auth`. Pastikan environment function berisi `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY`; service-role key hanya boleh berada di server.
 4. Pastikan akun awal sudah tersedia di `pengurus_accounts`. Hash SHA-256 lama akan ditingkatkan menjadi PBKDF2 server-side saat login pertama yang berhasil.
 
@@ -59,6 +59,7 @@ Nama bidang dan jabatan harus sama dengan master data. Status `Nonaktif` membuat
 - Fitur Auto-Schedule KSM dan Reminder PNG di dalam menu Dashboard > Jadwal Piket hanya dapat diakses role Admin, Sekum, atau Personalia. Pengguna tersebut dapat mengelola KSM dan merender poster reminder 1080×1350 untuk dibagikan, disalin, atau diunduh.
 - Widget On-Duty menampilkan shift piket aktif, hitung mundur durasi minimum, bukti foto masuk, dan ringkasan roster hari ini.
 - Pengurus dapat mengajukan izin atau sakit dengan lampiran bukti; evaluator dapat meninjau pengajuan dan rekap kehadiran membedakan izin dari alfa.
+- Pengurus dapat mengganti atau menghapus foto profil; foto dipotong persegi dan dikompres di browser, lalu disimpan ke bucket avatar atau sebagai fallback lokal/cloud.
 - Pengiriman saat offline disimpan di IndexedDB (dengan fallback `localStorage`) dan antrean dicoba kembali saat koneksi pulih atau diminta dari halaman riwayat.
 - Evaluator dapat membuat sertifikat Best Staff bulanan dan mengunduhnya sebagai PNG atau PDF.
 

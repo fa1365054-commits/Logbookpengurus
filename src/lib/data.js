@@ -1,4 +1,5 @@
-import { supabase } from './supabase';
+import { callHimesbangAuth, supabase } from './supabase';
+import { estimateDataUrlBytes, readFileAsDataUrl } from './imageCompressor';
 
 export const ARSIP_STORAGE_KEY = 'himesbang_arsip_dokumen_v1';
 export const ARSIP_ROW_ID = 'arsip_dokumen';
@@ -44,6 +45,53 @@ export const DEFAULT_ARSIP_DOKUMEN = [
     dibuat_oleh: 'Sekretaris Umum',
   },
 ];
+
+export const PROFILE_AVATAR_BUCKET = 'avatars';
+export const PROFILE_AVATAR_MAX_BYTES = 80 * 1024;
+
+export async function saveProfileAvatar(file, accountId) {
+  if (!file || file.type !== 'image/jpeg' || file.size > PROFILE_AVATAR_MAX_BYTES) {
+    throw new Error('Foto profil harus berupa JPEG persegi berukuran maksimal 80 KB.');
+  }
+  const dataUrl = await readFileAsDataUrl(file);
+  if (estimateDataUrlBytes(dataUrl) > PROFILE_AVATAR_MAX_BYTES) {
+    throw new Error('Ukuran foto profil melebihi batas 80 KB.');
+  }
+  if (!supabase) return { avatarUrl: dataUrl, source: 'local' };
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!sessionData.session) return { avatarUrl: dataUrl, source: 'local' };
+
+  const safeAccountId = String(accountId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const objectPath = `${safeAccountId}.jpg`;
+  const { error: uploadError } = await supabase.storage.from(PROFILE_AVATAR_BUCKET)
+    .upload(objectPath, file, { contentType: 'image/jpeg', upsert: true });
+
+  if (uploadError) {
+    await callHimesbangAuth('update-avatar', { avatarUrl: dataUrl });
+    return { avatarUrl: dataUrl, source: 'cloud-inline' };
+  }
+
+  const { data: publicUrl } = supabase.storage.from(PROFILE_AVATAR_BUCKET).getPublicUrl(objectPath);
+  const avatarUrl = `${publicUrl.publicUrl}?t=${Date.now()}`;
+  await callHimesbangAuth('update-avatar', { avatarUrl });
+  return { avatarUrl, source: 'cloud-storage' };
+}
+
+export async function clearProfileAvatar(accountId) {
+  if (!supabase) return { source: 'local' };
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  if (!sessionData.session) return { source: 'local' };
+
+  await callHimesbangAuth('update-avatar', { avatarUrl: null });
+  const safeAccountId = String(accountId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const { error } = await supabase.storage.from(PROFILE_AVATAR_BUCKET).remove([`${safeAccountId}.jpg`]);
+  return error
+    ? { source: 'cloud', warning: `Foto dihapus dari profil, tetapi berkas lama belum dapat dibersihkan: ${error.message}` }
+    : { source: 'cloud' };
+}
 
 const normalizeDocuments = (value) => Array.isArray(value)
   ? value.filter((item) => item && typeof item.id === 'string' && typeof item.judul === 'string')

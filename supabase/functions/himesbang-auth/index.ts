@@ -126,6 +126,7 @@ function accountProfile(account: Record<string, unknown>) {
     role: isOfficialAdmin ? officialKey : 'pengurus',
     is_admin: isOfficialAdmin,
     aktif: isOfficialAdmin || account.aktif,
+    avatar_url: account.avatar_url || null,
   };
 }
 
@@ -138,13 +139,13 @@ function isOfficialAdminAccount(account: Record<string, unknown>) {
 async function findAccount(identifier: string) {
   const normalized = identifier.trim();
   const byUsername = await getAdminClient().from('pengurus_accounts')
-    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id, avatar_url')
     .ilike('username', normalized)
     .maybeSingle();
   if (byUsername.error) throw byUsername.error;
   if (byUsername.data) return byUsername.data;
   const byNim = await getAdminClient().from('pengurus_accounts')
-    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id, avatar_url')
     .ilike('nim', normalized)
     .maybeSingle();
   if (byNim.error) throw byNim.error;
@@ -281,11 +282,51 @@ async function authenticatedAccount(request: Request) {
   const { data, error } = await getAdminClient().auth.getUser(token);
   if (error || !data.user) return null;
   const { data: account, error: accountError } = await getAdminClient().from('pengurus_accounts')
-    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, password, supabase_user_id, avatar_url')
     .eq('supabase_user_id', data.user.id)
     .maybeSingle();
   if (accountError || !account?.aktif) return null;
   return { user: data.user, account };
+}
+
+function validateAvatarUrl(value: unknown) {
+  if (value === null || value === '') return null;
+  if (typeof value !== 'string' || value.length > 120000) {
+    throw new Error('Tautan foto profil tidak valid atau terlalu besar.');
+  }
+  if (value.startsWith('data:')) {
+    const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+    if (!match || base64ToBytes(match[1]).byteLength > 80 * 1024) {
+      throw new Error('Foto profil lokal harus berupa JPEG dengan ukuran maksimal 80 KB.');
+    }
+    return value;
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error('Tautan foto profil tidak valid.');
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('Tautan foto profil harus menggunakan HTTP atau HTTPS.');
+  }
+  return value;
+}
+
+async function updateAvatar(request: Request, body: Record<string, unknown>) {
+  const current = await authenticatedAccount(request);
+  if (!current) return response({ error: 'Sesi tidak valid.' }, 401);
+  let avatarUrl: string | null;
+  try {
+    avatarUrl = validateAvatarUrl(body.avatarUrl);
+  } catch (error) {
+    return response({ error: errorMessage(error) }, 400);
+  }
+  const { error } = await getAdminClient().from('pengurus_accounts')
+    .update({ avatar_url: avatarUrl })
+    .eq('id', current.account.id);
+  if (error) return response({ error: error.message }, 500);
+  return response({ status: 'saved', avatar_url: avatarUrl });
 }
 
 async function changePassword(request: Request, body: Record<string, unknown>) {
@@ -351,7 +392,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
     const nama = String(account.nama || '').trim();
     if (!id || !username || !nama) return response({ error: 'ID, username, dan nama akun wajib diisi.' }, 400);
     const { data: existing, error: existingError } = await getAdminClient().from('pengurus_accounts')
-      .select('id, username, nim, password')
+      .select('id, username, nim, password, avatar_url')
       .eq('id', id)
       .maybeSingle();
     if (existingError) return response({ error: existingError.message }, 500);
@@ -373,6 +414,7 @@ async function syncAccounts(request: Request, body: Record<string, unknown>) {
       role: 'pengurus',
       is_admin: false,
       aktif: account.aktif !== false,
+      avatar_url: existing?.avatar_url || null,
     };
     if (typeof account.password === 'string' && account.password.length > 0) {
       row.password = await hashPassword(account.password);
@@ -415,7 +457,7 @@ async function listAccounts(request: Request) {
     return response({ error: 'Hanya evaluator yang dapat melihat daftar akun.' }, 403);
   }
   const { data, error } = await getAdminClient().from('pengurus_accounts')
-    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, created_at')
+    .select('id, username, nim, nama, divisi, jabatan, role, is_admin, aktif, avatar_url, created_at')
     .order('nama');
   if (error) return response({ error: error.message }, 500);
   return response({ accounts: data || [] });
@@ -447,6 +489,7 @@ Deno.serve(async (request) => {
         : response({ error: 'Username atau password salah, atau akun tidak aktif.' }, 401);
     }
     if (action === 'change-password') return await changePassword(request, body);
+    if (action === 'update-avatar') return await updateAvatar(request, body);
     if (action === 'reset-password') return await resetPassword(request, body);
     if (action === 'sync-accounts') return await syncAccounts(request, body);
     if (action === 'list-accounts') return await listAccounts(request);
