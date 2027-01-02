@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Landmark } from 'lucide-react';
-import { ORG_CONFIG } from '../data/initialData';
 
 function LogoSlot({ src, alt, sizeClass }) {
   const [unavailable, setUnavailable] = useState(false);
@@ -21,9 +20,8 @@ export default function BrandHeader({ className = '' }) {
         <LogoSlot src="/logo-unsoed.png" alt="Logo Universitas Jenderal Soedirman" sizeClass="size-8 sm:size-9" />
       </div>
       <div className="min-w-0 leading-tight">
-        <h1 className="text-base font-extrabold tracking-wide text-white sm:text-lg">Sistem Informasi HIMESBANG</h1>
-        <p className="mt-0.5 text-[10px] font-semibold leading-snug text-slate-100 sm:text-xs">{ORG_CONFIG.namaLengkap}</p>
-        <p className="mt-0.5 text-[9px] leading-snug text-sky-300 sm:text-[11px]">{ORG_CONFIG.fakultas} · {ORG_CONFIG.universitas}</p>
+        <h1 className="text-sm font-extrabold tracking-wide text-white sm:text-lg">SISTEM INFORMASI HIMESBANG</h1>
+        <p className="mt-1 text-[9px] font-semibold leading-snug text-slate-100 sm:text-xs">Himpunan Mahasiswa Ekonomi Pembangunan • FEB Unsoed • Periode 2027</p>
       </div>
     </div>
   );
