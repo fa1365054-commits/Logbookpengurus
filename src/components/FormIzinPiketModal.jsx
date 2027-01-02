@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { HeartPulse, X } from 'lucide-react';
 import {
   getTanggalOperasionalTerdekat, isHariOperasionalPiket, JENIS_ALASAN_IZIN_PIKET,
+  SESI_PIKET_OPTIONS,
 } from '../data/initialData';
 
 export default function FormIzinPiketModal({ currentUser, pengurusOptions, bidangOptions, onClose, onSubmit }) {
@@ -10,6 +11,7 @@ export default function FormIzinPiketModal({ currentUser, pengurusOptions, bidan
     alasanDetail: '',
     penggantiId: '',
     tanggalKey: getTanggalOperasionalTerdekat(),
+    sesiPiket: SESI_PIKET_OPTIONS[0].id,
   });
   const [bidangPenggantiId, setBidangPenggantiId] = useState('');
   const [error, setError] = useState('');
@@ -84,6 +86,7 @@ export default function FormIzinPiketModal({ currentUser, pengurusOptions, bidan
                 : 'Pilih hari operasional Senin–Jumat.'}
             </span>
           </label>
+          <label className="block text-sm font-bold text-slate-700">Sesi piket<select className="field mt-1.5 min-h-11" value={form.sesiPiket} onChange={(event) => setForm({ ...form, sesiPiket: event.target.value })}>{SESI_PIKET_OPTIONS.map((session) => <option key={session.id} value={session.id}>{session.label} · {session.rentangJam} WIB</option>)}</select></label>
           <label className="block text-sm font-bold text-slate-700">Kategori alasan<select className="field mt-1.5" value={form.kategoriAlasan} onChange={(event) => setForm({ ...form, kategoriAlasan: event.target.value })}>{JENIS_ALASAN_IZIN_PIKET.map((reason) => <option key={reason}>{reason}</option>)}</select></label>
           <fieldset className="space-y-3 rounded-xl border border-slate-200 p-4">
             <legend className="px-1 text-sm font-extrabold text-[#0F294A]">Pengurus Pengganti</legend>

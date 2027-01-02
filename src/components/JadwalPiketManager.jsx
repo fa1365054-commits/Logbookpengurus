@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, Check, HeartPulse, Search, Shuffle, UserPlus, X } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
-import { HARI_PIKET } from '../data/initialData';
+import { HARI_PIKET, SESI_PIKET_OPTIONS } from '../data/initialData';
 
 const emptySchedule = () => Object.fromEntries(HARI_PIKET.map((hari) => [hari, []]));
 
@@ -13,6 +13,10 @@ export default function JadwalPiketManager() {
   const [pilihan, setPilihan] = useState([]);
   const [message, setMessage] = useState('');
   const [reject, setReject] = useState({ id: '', note: '' });
+  const [riwayatSearch, setRiwayatSearch] = useState('');
+  const [riwayatBidang, setRiwayatBidang] = useState('');
+  const [riwayatSesi, setRiwayatSesi] = useState('');
+  const [riwayatStatus, setRiwayatStatus] = useState('');
   const schedule = jadwalPiket || emptySchedule();
   const activeMembers = members.filter((member) => member.aktif);
 
@@ -32,6 +36,54 @@ export default function JadwalPiketManager() {
       .includes(pencarian.trim().toLocaleLowerCase('id-ID'));
     return departmentMatch && searchMatch;
   });
+  const getSessionId = (record) => {
+    if (record.sesiPiket) return record.sesiPiket;
+    const time = new Date(record.waktuMasuk).getHours() * 60 + new Date(record.waktuMasuk).getMinutes();
+    if (time >= 9 * 60 && time < 11 * 60) return 'PAGI';
+    if (time >= 13 * 60 && time < 15 * 60) return 'SIANG';
+    if (time >= 15 * 60 && time < 17 * 60) return 'SORE';
+    return '';
+  };
+  const getAttendanceStatus = (report) => {
+    if (report.status === 'Berjalan') return 'BELUM_PULANG';
+    const sessionId = getSessionId(report);
+    const session = SESI_PIKET_OPTIONS.find((option) => option.id === sessionId);
+    if (!session) return 'HADIR';
+    const startTime = session.rentangJam.split(' - ')[0].replace('.', ':');
+    const [startHour, startMinute] = startTime.split(':').map(Number);
+    const actualTime = new Date(report.waktuMasuk);
+    return actualTime.getHours() * 60 + actualTime.getMinutes() > startHour * 60 + startMinute + 15
+      ? 'TERLAMBAT'
+      : 'HADIR';
+  };
+  const hasRiwayatFilter = Boolean(riwayatSearch.trim() || riwayatBidang || riwayatSesi || riwayatStatus);
+  const filteredAttendanceReports = useMemo(() => {
+    const search = riwayatSearch.trim().toLocaleLowerCase('id-ID');
+    return piketReports.filter((report) => {
+      const attendanceStatus = getAttendanceStatus(report);
+      return (!search || `${report.nama} ${report.hari}`.toLocaleLowerCase('id-ID').includes(search))
+        && (!riwayatBidang || report.bidangId === riwayatBidang || report.bidang === bidang.find((item) => item.id === riwayatBidang)?.nama)
+        && (!riwayatSesi || getSessionId(report) === riwayatSesi)
+        && riwayatStatus !== 'IZIN'
+        && (!riwayatStatus || attendanceStatus === riwayatStatus);
+    });
+  }, [piketReports, bidang, riwayatSearch, riwayatBidang, riwayatSesi, riwayatStatus]);
+  const filteredPiketPermissions = useMemo(() => {
+    const search = riwayatSearch.trim().toLocaleLowerCase('id-ID');
+    return piketPermissions.filter((request) => (
+      (!search || `${request.namaPengurus} ${request.namaPengganti} ${request.alasanIzin || request.alasanDetail || ''}`.toLocaleLowerCase('id-ID').includes(search))
+      && (!riwayatBidang || request.bidangPengurus === bidang.find((item) => item.id === riwayatBidang)?.nama
+        || request.bidang === bidang.find((item) => item.id === riwayatBidang)?.nama)
+      && (!riwayatSesi || request.sesiPiket === riwayatSesi)
+      && (!riwayatStatus || riwayatStatus === 'IZIN')
+    ));
+  }, [piketPermissions, bidang, riwayatSearch, riwayatBidang, riwayatSesi, riwayatStatus]);
+  const resetRiwayatFilters = () => {
+    setRiwayatSearch('');
+    setRiwayatBidang('');
+    setRiwayatSesi('');
+    setRiwayatStatus('');
+  };
 
   const toggleMember = (memberId) => {
     setPilihan((current) => current.includes(memberId)
@@ -175,7 +227,14 @@ export default function JadwalPiketManager() {
 
       <section className="card space-y-3">
         <div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><HeartPulse size={19} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Tinjauan evaluator</p><h2 className="font-extrabold text-slate-900">Antrean Form Izin Piket</h2><p className="text-sm text-slate-500">Pengganti baru dapat menggantikan jadwal setelah izin disetujui.</p></div></div>
-        {piketPermissions.map((request) => <article key={request.id} className="rounded-xl border border-slate-200 p-4">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="relative"><span className="sr-only">Cari nama pengurus</span><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="field min-h-[44px] pl-9" placeholder="Cari nama pengurus..." value={riwayatSearch} onChange={(event) => setRiwayatSearch(event.target.value)} /></label>
+          <select className="field min-h-[44px]" aria-label="Filter bidang riwayat piket" value={riwayatBidang} onChange={(event) => setRiwayatBidang(event.target.value)}><option value="">Semua Bidang</option>{bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select>
+          <select className="field min-h-[44px]" aria-label="Filter sesi piket" value={riwayatSesi} onChange={(event) => setRiwayatSesi(event.target.value)}><option value="">Semua Sesi</option>{SESI_PIKET_OPTIONS.map((session) => <option key={session.id} value={session.id}>{session.label.replace(' : ', ' / ')}</option>)}</select>
+          <select className="field min-h-[44px]" aria-label="Filter status kehadiran" value={riwayatStatus} onChange={(event) => setRiwayatStatus(event.target.value)}><option value="">Semua Status</option><option value="HADIR">Hadir / Tepat Waktu</option><option value="TERLAMBAT">Terlambat</option><option value="IZIN">Izin</option><option value="BELUM_PULANG">Belum Pulang</option></select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold text-slate-500">Menampilkan {filteredPiketPermissions.length + (riwayatStatus === 'IZIN' ? 0 : filteredAttendanceReports.length)} dari {piketPermissions.length + piketReports.length} data piket & izin</span>{hasRiwayatFilter && <button type="button" className="btn ghost !min-h-9 !px-3 !py-1.5 text-xs" onClick={resetRiwayatFilters}>Reset Filter</button>}</div>
+        {(riwayatStatus === '' || riwayatStatus === 'IZIN') && filteredPiketPermissions.map((request) => <article key={request.id} className="rounded-xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-extrabold text-slate-900">{request.namaPengurus}</h3><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-900">{request.bidangPengurus || request.bidang || '-'}</span><p className="mt-1 text-xs text-slate-500">{request.hari}, {request.tanggal || request.tanggalKey}</p><p className="mt-1 text-sm font-semibold text-slate-700">{request.kategoriAlasan}</p></div><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${request.status === 'Disetujui' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : request.status === 'Ditolak' ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-amber-200 bg-amber-50 text-amber-700'}`}>{request.status}</span></div>
           <p className="mt-2 text-sm text-slate-700">{request.alasanIzin || request.alasanDetail}</p>
           <div className="mt-3 rounded-xl bg-slate-50 p-3"><p className="text-xs font-bold uppercase tracking-wide text-slate-500">Pengurus Pengganti</p><p className="mt-1 font-bold text-slate-800">{request.namaPengganti}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-900">{request.bidangPengganti || '-'}</span>{request.jabatanPengganti && <p className="mt-1 text-xs text-slate-500">{request.jabatanPengganti}</p>}</div>
@@ -184,17 +243,17 @@ export default function JadwalPiketManager() {
             : <div className="mt-3 flex gap-2"><button className="btn border border-rose-200 bg-white text-rose-700 hover:bg-rose-50" onClick={() => setReject({ id: request.id, note: '' })}><X size={16} />Tolak</button><button className="btn bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => reviewPermission(request.id, 'Disetujui')}><Check size={16} />Setujui Izin</button></div>
             : <p className="mt-3 text-xs text-slate-500">Ditinjau oleh {request.ditinjauOleh || 'Evaluator'}{request.catatanAdmin ? ` · ${request.catatanAdmin}` : ''}</p>}
         </article>)}
-        {!piketPermissions.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Belum ada pengajuan izin piket.</p>}
+        {!filteredPiketPermissions.length && (riwayatStatus === '' || riwayatStatus === 'IZIN') && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">{hasRiwayatFilter ? 'Tidak ada data yang cocok dengan filter yang dipilih' : 'Belum ada pengajuan izin piket.'}</p>}
       </section>
 
       <section className="card space-y-3">
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Rekap kamera</p><h2 className="mt-1 font-extrabold text-slate-900">Bukti Absen Piket Terbaru</h2></div>
-        {piketReports.slice(0, 10).map((report) => <article key={report.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center">
+        {filteredAttendanceReports.slice(0, 10).map((report) => <article key={report.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3 sm:flex-row sm:items-center">
           <div className="flex gap-2">{report.fotoMasukUrl && <img src={report.fotoMasukUrl} alt={`Bukti masuk ${report.nama}`} className="size-20 rounded-lg bg-slate-100 object-cover" />}{report.fotoPulangUrl && <img src={report.fotoPulangUrl} alt={`Bukti pulang ${report.nama}`} className="size-20 rounded-lg bg-slate-100 object-cover" />}</div>
           <div className="min-w-0 flex-1"><h3 className="font-bold text-slate-800">{report.nama} · {report.hari} {report.tanggalKey}</h3>{report.simulasiLokasi && <span className="my-1 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">SIMULASI TESTING · BUKAN BUKTI AKTUAL</span>}<p className="text-xs text-slate-500">Masuk {new Date(report.waktuMasuk).toLocaleString('id-ID')}{report.waktuPulang ? ` · Pulang ${new Date(report.waktuPulang).toLocaleString('id-ID')}` : ''}</p>{report.durasiMenit && <p className="text-xs text-slate-500">Durasi {report.durasiMenit} menit</p>}</div>
           <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${report.status === 'Disetujui' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-sky-200 bg-sky-50 text-sky-700'}`}>{report.status === 'Berjalan' ? 'Berjalan' : 'Selesai'}</span>
         </article>)}
-        {!piketReports.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Belum ada bukti absen piket.</p>}
+        {!filteredAttendanceReports.length && (riwayatStatus !== 'IZIN') && <div className="space-y-2 rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500"><p>{hasRiwayatFilter ? 'Tidak ada data yang cocok dengan filter yang dipilih' : 'Belum ada bukti absen piket.'}</p>{hasRiwayatFilter && <button type="button" className="btn ghost mx-auto !min-h-11" onClick={resetRiwayatFilters}>Reset Filter</button>}</div>}
       </section>
     </div>
   );

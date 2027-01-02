@@ -1,6 +1,7 @@
 import { CalendarDays } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
 import { HARI_PIKET } from '../data/initialData';
+import ScrollReveal from '../components/ScrollReveal';
 
 export default function PiketPlanningPage() {
   const { bidang, jadwalPiket, piketAllMembers } = useLogbook();
@@ -9,7 +10,7 @@ export default function PiketPlanningPage() {
 
   return (
     <div className="space-y-5">
-      <section className="card space-y-4">
+      <ScrollReveal><section className="card space-y-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><CalendarDays size={19} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Roster aktif</p><h2 className="font-extrabold text-slate-900">Jadwal Piket Mingguan</h2><p className="text-sm text-slate-500">Jadwal aktif seluruh pengurus · durasi minimal piket 2 jam.</p></div></div>
           <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-[#0F294A]">{totalAssignments} penugasan</span>
@@ -24,7 +25,7 @@ export default function PiketPlanningPage() {
             </article>;
           })}
         </div>
-      </section>
+      </section></ScrollReveal>
     </div>
   );
 }

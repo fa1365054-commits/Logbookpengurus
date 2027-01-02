@@ -3,6 +3,7 @@ import { CalendarDays, Camera, Clock3, HeartPulse, MapPin, RotateCcw, Save, Sett
 import FormIzinPiketModal from '../components/FormIzinPiketModal';
 import PiketProofCamera from '../components/PiketProofCamera';
 import PanelTukarJadwalPiket from '../components/PanelTukarJadwalPiket';
+import ScrollReveal from '../components/ScrollReveal';
 import { useLogbook } from '../context/AuthContext';
 import {
   KOORDINAT_STORAGE_KEY, RADIUS_STORAGE_KEY, SEKRETARIAT_CONFIG,
@@ -317,12 +318,13 @@ export default function PiketAttendancePage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <ScrollReveal direction="fade" duration={400}><header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Piket Sekretariat</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Absen Piket Pengurus</h2><p className="mt-1 text-sm text-slate-500">Bukti masuk dan pulang wajib diambil langsung dari kamera perangkat.</p></div>
         <span className={`inline-flex w-fit items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${offline.online ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{offline.online ? <Wifi size={14} /> : <WifiOff size={14} />}{offline.online ? 'Online' : 'Mode Offline'}{offline.count > 0 && ` · ${offline.count} antrean`}</span>
-      </header>
+      </header></ScrollReveal>
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(300px,.85fr)]">
+      <ScrollReveal>
       <section className="card space-y-4">
         <div className="flex items-start justify-between gap-3"><div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><CalendarDays size={19} /></div><div><h3 className="font-extrabold text-slate-900">Jadwal Hari Ini · {todayName}</h3><p className="text-sm text-slate-500">{date.toLocaleDateString('id-ID', { dateStyle: 'full' })} · {piketConfig.namaSekretariat}</p></div></div>{canEditRadius && <button type="button" className="btn min-h-11 shrink-0 border border-slate-200 bg-white px-3 text-xs font-bold text-[#0F294A] hover:bg-slate-50" onClick={() => { setRadiusEditorOpen((open) => !open); setRadiusDraft(String(radiusMax)); setRadiusNotice(''); }}><Settings2 size={15} />{radiusEditorOpen ? 'Tutup' : 'Edit Radius'}</button>}</div>
         {canEditRadius && radiusEditorOpen && <div className="rounded-xl border border-blue-100 bg-slate-50 p-4">
@@ -498,7 +500,9 @@ export default function PiketAttendancePage() {
         {offline.count > 0 && <button className="btn ghost w-full" disabled={!offline.online || syncing} onClick={synchronize}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Bukti Piket Sekarang'}</button>}
         {isAdminEvaluator && <p className="text-xs text-slate-400">Anda melihat jadwal sebagai evaluator; data poin piket tidak ditampilkan pada halaman absen.</p>}
       </section>
+      </ScrollReveal>
 
+      <ScrollReveal>
       <section className="card">
         <div className="mb-3"><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Riwayat pribadi</p><h3 className="mt-1 font-extrabold text-slate-900">Bukti Piket</h3></div>
         <div className="space-y-3">
@@ -509,6 +513,7 @@ export default function PiketAttendancePage() {
           {!personalReports.length && <p className="py-6 text-center text-sm text-slate-500">Belum ada riwayat piket.</p>}
         </div>
       </section>
+      </ScrollReveal>
       </div>
 
       {piketPermissions.filter((request) => request.pengurusId === user.id).length > 0 && <section className="card space-y-3"><h3 className="font-extrabold text-slate-900">Riwayat Izin Piket</h3>{piketPermissions.filter((request) => request.pengurusId === user.id).map((request) => <article key={request.id} className="rounded-xl border border-slate-200 p-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-bold text-slate-800">{request.hari} · {request.kategoriAlasan}</p><span className="text-xs font-bold text-sky-700">{request.status}</span></div><div className="mt-2 grid gap-2 md:grid-cols-2"><div><p className="text-xs font-semibold text-slate-500">Pemohon</p><p className="font-bold text-slate-800">{request.namaPengurus || user.nama}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengurus || request.bidang || user.bidang}</span></div><div><p className="text-xs font-semibold text-slate-500">Pengurus Pengganti</p><p className="font-bold text-slate-800">{request.namaPengganti}</p><span className="mt-1 inline-flex rounded-full border border-blue-100 bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-900">{request.bidangPengganti || '-'}</span></div></div><p className="mt-2 text-sm text-slate-600">{request.alasanIzin || request.alasanDetail}</p>{request.catatanAdmin && <p className="mt-1 text-xs text-slate-500">Catatan evaluator: {request.catatanAdmin}</p>}</article>)}</section>}

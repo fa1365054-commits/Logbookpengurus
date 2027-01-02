@@ -995,6 +995,7 @@ export function AuthProvider({ children }) {
     const request = {
       id: `piket-izin-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       tanggalKey: dateKey,
+      sesiPiket: form.sesiPiket || 'PAGI',
       hari: weekday,
       pengurusId: account.id,
       namaPengurus: account.nama,

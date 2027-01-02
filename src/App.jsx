@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, CalendarClock, CalendarRange, ClipboardList, CloudOff, Database, KeyRound, LogOut, Wifi, WifiOff } from 'lucide-react';
+import { BarChart3, BookOpen, CalendarClock, CalendarRange, ClipboardList, CloudOff, Database, HelpCircle, KeyRound, LogOut, Wifi, WifiOff } from 'lucide-react';
 import { AuthProvider, useAuth, useLogbook } from './context/AuthContext';
 import useOfflineQueue from './hooks/useOfflineQueue';
 import LoginPage from './pages/LoginPage';
@@ -13,11 +13,15 @@ import OnDutyPiketWidget from './components/OnDutyPiketWidget';
 import BrandHeader from './components/BrandHeader';
 import ChangePasswordModal from './components/ChangePasswordModal';
 import InstallAppButton from './components/InstallAppButton';
+import ArsipDokumenPage from './pages/ArsipDokumenPage';
+import PanduanPengurusPage from './pages/PanduanPengurusPage';
 
 const staffTabs = [
   ['Logbook', ClipboardList, PengurusLogbookPage],
   ['Absen Piket', CalendarClock, PiketAttendancePage],
   ['Jadwal Piket', CalendarRange, PiketPlanningPage],
+  ['Arsip & SOP', BookOpen, ArsipDokumenPage],
+  ['Panduan', HelpCircle, PanduanPengurusPage],
 ];
 const evaluatorTabs = [
   ['Logbook', ClipboardList, PengurusLogbookPage],
@@ -25,11 +29,13 @@ const evaluatorTabs = [
   ['Jadwal Piket', CalendarRange, PiketPlanningPage],
   ['Dashboard', BarChart3, AdminDashboardPage],
   ['Master Data', Database, MasterDataPage],
+  ['Arsip & SOP', BookOpen, ArsipDokumenPage],
+  ['Panduan', HelpCircle, PanduanPengurusPage],
 ];
-function ProtectedDashboard({ unlocked, onUnlock, onLock }) {
+function ProtectedDashboard({ unlocked, onUnlock, onLock, onGoToGuide }) {
   const { sekreConfig } = useLogbook();
   return unlocked
-    ? <AdminDashboardPage onLockDashboard={onLock} />
+    ? <AdminDashboardPage onLockDashboard={onLock} onGoToGuide={onGoToGuide} />
     : <AdminLockGate expectedPin={sekreConfig.adminPin} onUnlockSuccess={onUnlock} onCancelBack={onLock} />;
 }
 
@@ -101,19 +107,19 @@ function Application() {
         </div>
       </header>
       <main className="mx-auto min-w-0 max-w-7xl px-4 py-5 sm:px-6 sm:py-7 md:px-8">
-        <div className="mb-5 hidden md:block"><p className="text-sm font-semibold text-sky-700">Ruang kerja / {currentTab[0]}</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">{currentTab[0] === 'Logbook' ? 'Catat kegiatan pengurus' : currentTab[0] === 'Dashboard' ? 'Monitoring, verifikasi & evaluasi' : currentTab[0] === 'Absen Piket' ? 'Absensi dan bukti piket sekretariat' : currentTab[0] === 'Jadwal Piket' ? 'Jadwal, penugasan & pertukaran piket' : 'Kelola data organisasi'}</h2></div>
+        <div className="mb-5 hidden md:block"><p className="text-sm font-semibold text-sky-700">Ruang kerja / {currentTab[0]}</p><h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">{currentTab[0] === 'Logbook' ? 'Catat kegiatan pengurus' : currentTab[0] === 'Dashboard' ? 'Monitoring, verifikasi & evaluasi' : currentTab[0] === 'Absen Piket' ? 'Absensi dan bukti piket sekretariat' : currentTab[0] === 'Jadwal Piket' ? 'Jadwal, penugasan & pertukaran piket' : currentTab[0] === 'Arsip & SOP' ? 'Pusat arsip dokumen organisasi' : currentTab[0] === 'Panduan' ? 'Panduan orientasi pengurus' : 'Kelola data organisasi'}</h2></div>
         <div className="mb-5"><OnDutyPiketWidget onBukaTabPiket={() => setTab('Absen Piket')} /></div>
         {Page === AdminDashboardPage
-          ? <ProtectedDashboard key={`${user.id}-${currentTab[0]}-${gateRevision}`} unlocked={dashboardUnlocked} onUnlock={unlockDashboard} onLock={lockDashboard} />
-          : <Page key={`${user.id}-${currentTab[0]}`} />}
+          ? <ProtectedDashboard key={`${user.id}-${currentTab[0]}-${gateRevision}`} unlocked={dashboardUnlocked} onUnlock={unlockDashboard} onLock={lockDashboard} onGoToGuide={() => setTab('Panduan')} />
+            : <Page key={`${user.id}-${currentTab[0]}`} />}
       </main>
       <footer className="mx-auto mt-10 flex max-w-7xl flex-col items-center gap-3 border-t border-blue-900/50 px-4 py-4 text-center text-xs text-slate-400 sm:px-6 md:px-8">
         <InstallAppButton className="w-full max-w-xs sm:w-auto" />
         <p>© 2027 • Developed by <span className="font-semibold text-sky-700">HIMESBANG FEB Unsoed</span></p>
       </footer>
-      <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(15,41,74,0.08)] backdrop-blur md:hidden">
+      <nav aria-label="Navigasi utama" className="fixed inset-x-0 bottom-0 z-30 flex overflow-x-auto border-t border-slate-200/90 bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(15,41,74,0.08)] backdrop-blur md:hidden">
         {tabs.map(([name, Icon]) => <button key={name} onClick={() => setTab(name)} aria-current={currentTab[0] === name ? 'page' : undefined}
-          className={`flex min-h-11 flex-col items-center justify-center gap-1 px-1 py-2.5 text-[10px] font-bold ${currentTab[0] === name ? 'text-[#0F294A]' : 'text-slate-400'}`}><Icon size={20} strokeWidth={currentTab[0] === name ? 2.5 : 2} />{name}</button>)}
+          className={`flex min-h-11 min-w-[68px] flex-1 flex-col items-center justify-center gap-1 px-1 py-2.5 text-[9px] font-bold ${currentTab[0] === name ? 'text-[#0F294A]' : 'text-slate-400'}`}><Icon size={19} strokeWidth={currentTab[0] === name ? 2.5 : 2} />{name}</button>)}
       </nav>
       {passwordOpen && <ChangePasswordModal onClose={() => setPasswordOpen(false)} />}
     </div>

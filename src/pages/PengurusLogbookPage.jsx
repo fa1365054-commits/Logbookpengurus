@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, Camera, CheckCircle2, ClipboardList, HeartPulse, MapPin, RotateCcw, Send } from 'lucide-react';
+import { CalendarClock, Camera, CheckCircle2, ClipboardList, HeartPulse, MapPin, RotateCcw, Search, Send, X } from 'lucide-react';
 import FormIzinModal from '../components/FormIzinModal';
 import GmapsCamera from '../components/GmapsCamera';
+import ScrollReveal from '../components/ScrollReveal';
 import { useLogbook } from '../context/AuthContext';
 import useOfflineQueue from '../hooks/useOfflineQueue';
 import { estimateDataUrlBytes, formatFileSize } from '../lib/imageCompressor';
@@ -22,9 +23,15 @@ const countdown = (deadline, now) => {
   return `${days ? `${days} hari ` : ''}${hours} jam ${minutes} menit`;
 };
 
+const toMonthKey = (timestamp) => {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+};
+
 export default function PengurusLogbookPage() {
   const {
-    user, logs, permohonanIzin, sesiKegiatan, submitLog, submitPermission, syncOfflineNow, storageError,
+    user, logs, permohonanIzin, sesiKegiatan, bidang, submitLog, submitPermission, syncOfflineNow, storageError,
   } = useLogbook();
   const offline = useOfflineQueue(user.id);
   const [form, setForm] = useState({ sessionId: '', kegiatan: '', catatan: '' });
@@ -34,6 +41,9 @@ export default function PengurusLogbookPage() {
   const [izinOpen, setIzinOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyField, setHistoryField] = useState('');
+  const [historyMonth, setHistoryMonth] = useState('');
   const openSessions = useMemo(() => sesiKegiatan.filter((session) =>
     session.status === 'Buka' && new Date(session.deadline).getTime() > now,
   ), [sesiKegiatan, now]);
@@ -99,10 +109,13 @@ export default function PengurusLogbookPage() {
       : result.failed ? `${result.failed} kiriman masih mengantre. Periksa koneksi dan sesi kegiatan.` : 'Tidak ada kiriman yang perlu disinkronkan.');
   };
 
-  const historyItems = [
+  const historyItems = useMemo(() => [
     ...personalLogs.map((log) => ({
       id: log.id,
       time: log.waktu,
+      nama: log.nama || user.nama,
+      bidangId: log.bidangId || user.bidangId || '',
+      bidang: log.bidang || user.bidang || '',
       title: log.kegiatan,
       subtitle: `${log.sessionTitle || log.jenis} · ${new Date(log.waktu).toLocaleString('id-ID')}`,
       status: log.status,
@@ -112,6 +125,9 @@ export default function PengurusLogbookPage() {
     ...personalPermissions.map((request) => ({
       id: request.id,
       time: request.waktu,
+      nama: request.nama || user.nama,
+      bidangId: request.bidangId || user.bidangId || '',
+      bidang: request.bidang || user.bidang || '',
       title: `Izin: ${request.kategori}`,
       subtitle: `${request.sessionTitle} · ${new Date(request.waktu).toLocaleString('id-ID')}`,
       status: request.status,
@@ -121,22 +137,51 @@ export default function PengurusLogbookPage() {
     ...offline.items.map((queued) => ({
       id: queued.id,
       time: queued.payload?.waktu || queued.enqueuedAt,
+      nama: queued.payload?.nama || user.nama,
+      bidangId: queued.payload?.bidangId || user.bidangId || '',
+      bidang: queued.payload?.bidang || user.bidang || '',
       title: queued.kind === 'permission' ? `Izin: ${queued.payload?.kategori || 'Pengajuan'}` : queued.payload?.kegiatan || 'Logbook offline',
       subtitle: `${queued.payload?.sessionTitle || 'Sesi kegiatan'} · ${new Date(queued.enqueuedAt).toLocaleString('id-ID')}`,
       status: 'offline',
       note: '',
       type: queued.kind,
     })),
-  ].sort((a, b) => b.time - a.time);
+  ].sort((a, b) => b.time - a.time), [personalLogs, personalPermissions, offline.items, user.nama, user.bidangId, user.bidang]);
+
+  const hasHistoryFilter = Boolean(historySearch.trim() || historyField || historyMonth);
+  const filteredHistoryItems = useMemo(() => {
+    const query = historySearch.trim().toLocaleLowerCase('id-ID');
+    return historyItems.filter((item) => {
+      if (query && !`${item.nama} ${item.title} ${item.subtitle}`.toLocaleLowerCase('id-ID').includes(query)) {
+        return false;
+      }
+      if (historyField && item.bidangId !== historyField && item.bidang !== bidang.find((entry) => entry.id === historyField)?.nama) {
+        return false;
+      }
+      if (historyMonth && toMonthKey(item.time) !== historyMonth) {
+        return false;
+      }
+      return true;
+    });
+  }, [historyItems, historySearch, historyField, historyMonth, bidang]);
+
+  const resetHistoryFilters = () => {
+    setHistorySearch('');
+    setHistoryField('');
+    setHistoryMonth('');
+  };
 
   return (
     <div className="space-y-5">
+      <ScrollReveal direction="fade" duration={400}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Pengurus · Periode 2027</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Isi Logbook & Riwayat Pribadi</h2></div>
-        <button className="btn border border-rose-200 bg-white text-rose-700 hover:bg-rose-50" onClick={() => setIzinOpen(true)} disabled={!openSessions.length}><HeartPulse size={17} />Ajukan Izin / Sakit</button>
+        <button type="button" className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-rose-300 bg-rose-50 px-5 py-2.5 font-semibold text-rose-700 shadow-sm transition-all hover:border-rose-400 hover:bg-rose-100 active:bg-rose-200 sm:w-auto" onClick={() => setIzinOpen(true)}><HeartPulse size={17} />Ajukan Izin / Sakit</button>
       </div>
+      </ScrollReveal>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,.9fr)]">
+        <ScrollReveal className="space-y-5">
         <div className="space-y-5">
           <section className="card space-y-4">
             <div className="flex items-start gap-3 border-b border-slate-100 pb-4"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-blue-50 text-[#0F294A]"><ClipboardList size={20} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Laporan kegiatan</p><h3 className="text-lg font-extrabold text-slate-900">Isi Logbook</h3><p className="text-sm text-slate-500">Identitas otomatis mengikuti akun Anda. Hanya sesi aktif yang dapat dipilih.</p></div></div>
@@ -166,18 +211,77 @@ export default function PengurusLogbookPage() {
             {storageError && <p role="alert" className="text-sm text-rose-700">{storageError}</p>}
           </section>
         </div>
+        </ScrollReveal>
 
+        <ScrollReveal>
         <aside className="card h-fit">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Pribadi</p><h3 className="mt-1 font-extrabold text-slate-900">Riwayat Kiriman</h3></div><div className="flex items-center gap-2"><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{historyItems.length}</span>{offline.count > 0 && <button className="btn primary !min-h-11 !px-3 !py-2 text-xs" disabled={!offline.online || syncing} onClick={synchronize}>{syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}</button>}</div></div>
+          <div className="mb-4 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+              <div className="relative">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(event) => setHistorySearch(event.target.value)}
+                  placeholder="Cari nama pengurus atau judul kegiatan..."
+                  className="field min-h-[44px] pl-9 pr-9"
+                  aria-label="Cari riwayat logbook"
+                />
+                {historySearch && (
+                  <button
+                    type="button"
+                    aria-label="Hapus pencarian"
+                    onClick={() => setHistorySearch('')}
+                    className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <select
+                  value={historyField}
+                  onChange={(event) => setHistoryField(event.target.value)}
+                  className="field min-h-[44px]"
+                  aria-label="Filter bidang"
+                >
+                  <option value="">Semua Bidang</option>
+                  {bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}
+                </select>
+                <input
+                  type="month"
+                  value={historyMonth}
+                  onChange={(event) => setHistoryMonth(event.target.value)}
+                  className="field min-h-[44px]"
+                  aria-label="Filter bulan logbook"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-600">Menampilkan {filteredHistoryItems.length} dari {historyItems.length} logbook</span>
+              {hasHistoryFilter && (
+                <button type="button" onClick={resetHistoryFilters} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 font-bold text-[#0F294A] hover:bg-blue-50">
+                  <RotateCcw size={13} />Reset Filter
+                </button>
+              )}
+            </div>
+          </div>
           {offline.error && <p role="alert" className="mb-3 text-xs text-rose-700">{offline.error}</p>}
           <div className="divide-y divide-slate-100">
-            {historyItems.length ? historyItems.map((item) => {
+            {filteredHistoryItems.length ? filteredHistoryItems.map((item) => {
               const isOffline = item.status === 'offline';
               return <article key={`${item.type}-${item.id}`} className="py-3 first:pt-1 last:pb-0"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h4 className="break-words text-sm font-bold text-slate-800">{item.title}</h4><p className="mt-1 text-xs text-slate-500">{item.subtitle}</p></div><span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-bold ${isOffline ? statusStyle.offline : statusStyle[item.status] || statusStyle.Menunggu}`}>{isOffline ? 'Menunggu Sinkronisasi (Offline)' : statusLabel[item.status] || item.status}</span></div>{item.note && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{item.type === 'permission' ? 'Catatan verifikator: ' : ''}{item.note}</p>}</article>;
-            }) : <p className="py-6 text-center text-sm text-slate-500">Belum ada logbook atau pengajuan izin.</p>}
+            }) : (
+              <div className="space-y-2.5 py-6 text-center">
+                <p className="text-sm text-slate-500">{historyItems.length ? 'Tidak ada data yang cocok dengan filter yang dipilih' : 'Belum ada logbook atau pengajuan izin.'}</p>
+                {hasHistoryFilter && <button type="button" onClick={resetHistoryFilters} className="btn ghost !min-h-11 mx-auto text-xs"><RotateCcw size={14} />Reset Filter</button>}
+              </div>
+            )}
           </div>
           <p className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-400">Riwayat ini hanya menampilkan data milik akun Anda; nilai poin tidak ditampilkan.</p>
         </aside>
+        </ScrollReveal>
       </div>
       {izinOpen && <FormIzinModal sessions={openSessions} onClose={(status) => { setIzinOpen(false); if (status) setMessage(status === 'queued' ? 'Pengajuan izin disimpan offline dan akan disinkronkan otomatis.' : 'Pengajuan izin berhasil dikirim untuk verifikasi.'); }} onSubmit={submitLeaveRequest} />}
     </div>

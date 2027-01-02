@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Activity, CalendarDays, Camera, Check, Clock3, Download, HeartPulse, Lock, MapPin, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
+import { Activity, BookOpen, CalendarDays, Camera, Check, Clock3, Download, HeartPulse, Lock, MapPin, RotateCcw, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
 import { useLogbook } from '../context/AuthContext';
 import { bisaAksesAdmin } from '../data/initialData';
+import ScrollReveal from '../components/ScrollReveal';
 import { exportRowsToCsv } from '../utils/exportCsv';
 import SesiKegiatanManager from '../components/SesiKegiatanManager';
 import DashboardJadwalPiketHub from '../components/DashboardJadwalPiketHub';
@@ -28,7 +29,7 @@ const monthKey = (timestamp) => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 };
 
-export default function AdminDashboardPage({ onLockDashboard }) {
+export default function AdminDashboardPage({ onLockDashboard, onGoToGuide }) {
   const { user, logs, permohonanIzin, sesiKegiatan, members, bidang, jabatan, bobotPoin, certificates, sekreConfig, piketReports, jadwalPiket, updateSekreConfig, verifyLog, verifyPermission, updateWeights, storageError } = useLogbook();
   const [queueFilter, setQueueFilter] = useState('Menunggu');
   const [search, setSearch] = useState('');
@@ -43,6 +44,11 @@ export default function AdminDashboardPage({ onLockDashboard }) {
   const [selectedCandidate, setSelectedCandidate] = useState(null);
   const [pinForm, setPinForm] = useState({ current: '', next: '', confirm: '' });
   const [pinMessage, setPinMessage] = useState('');
+  const [permissionSearch, setPermissionSearch] = useState('');
+  const [permissionField, setPermissionField] = useState('');
+  const [permissionSession, setPermissionSession] = useState('');
+  const [permissionStatus, setPermissionStatus] = useState('');
+  const [showGuideBanner, setShowGuideBanner] = useState(() => localStorage.getItem('himesbang-guide-banner-dismissed') !== 'true');
 
   const filteredLogs = useMemo(() => logs.filter((log) =>
     (!reportField || log.bidangId === reportField)
@@ -104,6 +110,23 @@ export default function AdminDashboardPage({ onLockDashboard }) {
     .filter((log) => queueFilter === 'Semua' || log.status === queueFilter)
     .filter((log) => `${log.nama} ${log.kegiatan}`.toLocaleLowerCase('id-ID').includes(search.trim().toLocaleLowerCase('id-ID')))
     .sort((a, b) => (b.status === 'Menunggu') - (a.status === 'Menunggu') || b.waktu - a.waktu);
+  const filteredPermissions = useMemo(() => {
+    const query = permissionSearch.trim().toLocaleLowerCase('id-ID');
+    return permohonanIzin.filter((request) => (
+      (!query || `${request.nama} ${request.sessionTitle} ${request.alasan}`.toLocaleLowerCase('id-ID').includes(query))
+      && (!permissionField || request.bidangId === permissionField
+        || request.bidang === bidang.find((department) => department.id === permissionField)?.nama)
+      && (!permissionSession || request.sessionId === permissionSession)
+      && (!permissionStatus || request.status === permissionStatus)
+    ));
+  }, [permohonanIzin, permissionSearch, permissionField, permissionSession, permissionStatus, bidang]);
+  const hasPermissionFilters = Boolean(permissionSearch.trim() || permissionField || permissionSession || permissionStatus);
+  const resetPermissionFilters = () => {
+    setPermissionSearch('');
+    setPermissionField('');
+    setPermissionSession('');
+    setPermissionStatus('');
+  };
   const analyticsMonth = reportMonth || monthKey(Date.now());
   const [analyticsYear, analyticsMonthNumber] = analyticsMonth.split('-').map(Number);
   const daysInAnalyticsMonth = new Date(analyticsYear, analyticsMonthNumber, 0).getDate();
@@ -218,16 +241,20 @@ export default function AdminDashboardPage({ onLockDashboard }) {
             </section>
             <AccountManagementSection />
           </> : <>
+      {showGuideBanner && <ScrollReveal direction="fade" duration={400}><div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between"><button type="button" className="flex min-h-11 items-center gap-2 text-left text-sm font-bold text-[#0F294A]" onClick={onGoToGuide}><BookOpen size={18} className="shrink-0" />Pengurus baru HIMESBANG? Baca Panduan Singkat & Checklist Orientasi →</button><button type="button" className="btn ghost !min-h-9 !px-3 text-xs" aria-label="Tutup banner panduan" onClick={() => { localStorage.setItem('himesbang-guide-banner-dismissed', 'true'); setShowGuideBanner(false); }}><X size={14} />Tutup</button></div></ScrollReveal>}
+      <ScrollReveal>
       <section>
         <div className="mb-3"><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Evaluator · {user.nama}</p><h2 className="mt-1 text-xl font-extrabold text-slate-900">Ringkasan Pengelolaan</h2></div>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {stats.map(({ title, value, Icon, style }) => <article key={title} className="card flex items-center gap-3 !p-4 sm:!p-5">
+          {stats.map(({ title, value, Icon, style }, index) => <ScrollReveal key={title} delay={index * 100}><article className="card flex items-center gap-3 !p-4 sm:!p-5">
             <div className={`grid size-11 shrink-0 place-items-center rounded-xl ${style}`}><Icon size={21} /></div>
             <div><p className="text-2xl font-extrabold text-slate-900">{value}</p><p className="text-xs font-semibold text-slate-500">{title}</p></div>
-          </article>)}
+          </article></ScrollReveal>)}
         </div>
       </section>
+      </ScrollReveal>
 
+      <ScrollReveal>
       <section className="card space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Panel verifikasi</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">Antrean logbook</h2></div>
@@ -265,10 +292,19 @@ export default function AdminDashboardPage({ onLockDashboard }) {
         </div>
         {storageError && <p role="alert" className="text-sm text-rose-700">{storageError}</p>}
       </section>
+      </ScrollReveal>
 
+      <ScrollReveal>
       <section className="card space-y-4">
         <div className="flex items-start gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-700"><HeartPulse size={20} /></div><div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Bobot 0 poin</p><h2 className="text-lg font-extrabold text-slate-900">Antrean Izin / Sakit</h2><p className="text-sm text-slate-500">Izin resmi dipisahkan dari alfa tanpa keterangan.</p></div></div>
-        {permohonanIzin.map((request) => <article key={request.id} className="rounded-2xl border border-slate-200 p-4">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="relative"><span className="sr-only">Cari nama pengurus</span><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input className="field min-h-[44px] pl-9" placeholder="Cari nama pengurus..." value={permissionSearch} onChange={(event) => setPermissionSearch(event.target.value)} /></label>
+          <select className="field min-h-[44px]" aria-label="Filter bidang pengajuan izin" value={permissionField} onChange={(event) => setPermissionField(event.target.value)}><option value="">Semua Bidang</option>{bidang.map((department) => <option key={department.id} value={department.id}>{department.nama}</option>)}</select>
+          <select className="field min-h-[44px]" aria-label="Filter sesi kegiatan" value={permissionSession} onChange={(event) => setPermissionSession(event.target.value)}><option value="">Semua Sesi</option>{sesiKegiatan.map((session) => <option key={session.id} value={session.id}>{session.judul}</option>)}</select>
+          <select className="field min-h-[44px]" aria-label="Filter status izin" value={permissionStatus} onChange={(event) => setPermissionStatus(event.target.value)}><option value="">Semua Status</option><option>Menunggu</option><option>Disetujui</option><option>Ditolak</option></select>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs"><span className="font-semibold text-slate-500">Menampilkan {filteredPermissions.length} dari {permohonanIzin.length} pengajuan</span>{hasPermissionFilters && <button className="btn ghost !min-h-9 !px-3 !py-1.5 text-xs" onClick={resetPermissionFilters}><RotateCcw size={13} />Reset Filter</button>}</div>
+        {filteredPermissions.map((request) => <article key={request.id} className="rounded-2xl border border-slate-200 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-extrabold text-slate-900">{request.nama} · {request.kategori}</h3><p className="mt-1 text-sm text-slate-600">{request.sessionTitle} · {request.bidang}, {request.jabatan}</p><p className="mt-1 text-xs text-slate-500">Diajukan {new Date(request.waktu).toLocaleString('id-ID')}</p></div><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusBadge(request.status)}`}>{request.status === 'Menunggu' ? 'Menunggu Verifikasi' : request.status}</span></div>
           <p className="mt-3 rounded-xl bg-slate-50 px-3 py-2 text-sm text-slate-700">{request.alasan}</p>
           {request.bukti && <div className="mt-3">
@@ -280,9 +316,10 @@ export default function AdminDashboardPage({ onLockDashboard }) {
             : <div className="mt-3 flex gap-2"><button className="btn border border-rose-200 bg-white text-rose-700 hover:bg-rose-50" onClick={() => setPermissionReject({ id: request.id, alasan: '' })}><X size={16} />Tolak</button><button className="btn bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => reviewPermission(request.id, 'Disetujui')}><Check size={16} />Setujui Izin</button></div>
             : <p className="mt-3 text-xs font-semibold text-slate-500">{request.verifikator ? `Ditinjau oleh ${request.verifikator}` : ''}{request.alasanVerifikasi ? ` · ${request.alasanVerifikasi}` : ''}</p>}
         </article>)}
-        {!permohonanIzin.length && <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">Belum ada pengajuan izin atau sakit.</p>}
+        {!filteredPermissions.length && <div className="space-y-2 rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500"><p>{hasPermissionFilters ? 'Tidak ada data yang cocok dengan filter yang dipilih' : 'Belum ada pengajuan izin atau sakit.'}</p>{hasPermissionFilters && <button className="btn ghost mx-auto" onClick={resetPermissionFilters}>Reset Filter</button>}</div>}
         {reviewMessage && <p role="status" className="text-sm font-semibold text-sky-800">{reviewMessage}</p>}
       </section>
+      </ScrollReveal>
 
       <section className="card space-y-4">
         <div><p className="text-xs font-bold uppercase tracking-[.12em] text-sky-700">Kehadiran kegiatan</p><h2 className="mt-1 text-lg font-extrabold text-slate-900">Izin Resmi & Alfa</h2><p className="mt-1 text-sm text-slate-500">Rekap sesi yang sudah ditutup atau melewati deadline.</p></div>
